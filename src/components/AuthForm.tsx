@@ -153,7 +153,7 @@ export function AuthForm({ initial }: { initial: 'login' | 'register' }) {
       <Welcome />
       <div className="relative z-10 flex flex-col bg-surface max-lg:-mt-6 max-lg:rounded-t-3xl lg:items-center lg:justify-center">
         <div className="absolute top-5 right-6 hidden items-center gap-1 lg:flex"><LanguageToggle /><ThemeToggle /></div>
-        <div className="mx-auto w-full max-w-md px-5 pt-5 pb-10 sm:px-8 sm:pt-7 lg:py-24">
+        <div className="mx-auto w-full max-w-md px-5 pt-5 pb-10 sm:px-8 sm:pt-7 lg:py-16">
           {mode !== 'forgot' && (
             <Segments className="mb-5 h-12 sm:mb-7 rounded-xl *:h-10" label={t`Account`} value={mode} onChange={switchTo} options={[{ value: 'login', label: t`Log in` }, { value: 'register', label: t`New account` }]} />
           )}
