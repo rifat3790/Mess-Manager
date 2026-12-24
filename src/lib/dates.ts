@@ -1,3 +1,7 @@
+
+import { num } from './format';
+import { getLanguage, type Language, t } from './i18n';
+
 /**
  * A mess runs on Dhaka time, but the server may run in UTC. Every calendar day
  * is therefore a "YYYY-MM-DD" string in Dhaka, converted here and nowhere else.
@@ -16,10 +20,10 @@ export const dayRange = (key: string) => ({ $gte: dayStart(key), $lt: new Date(d
 export const addDays = (key: string, days: number) => dayKey(dayStart(key).getTime() + days * DAY_MS);
 
 const fmt = (options: Intl.DateTimeFormatOptions) => {
-  const formatter = new Intl.DateTimeFormat('bn-BD', { timeZone: TZ, ...options });
+  const made: Partial<Record<Language, Intl.DateTimeFormat>> = {};
   return (date: DateInput) => {
     const value = new Date(date);
-    return Number.isNaN(value.getTime()) ? '—' : formatter.format(value);
+    return Number.isNaN(value.getTime()) ? '—' : (made[getLanguage()] ??= new Intl.DateTimeFormat(getLanguage() === 'bn' ? 'bn-BD' : 'en-GB', { timeZone: TZ, ...options })).format(value);
   };
 };
 
@@ -30,10 +34,16 @@ export const formatTime = fmt({ hour: 'numeric', minute: '2-digit' });
 
 export function formatAgo(date: DateInput) {
   const minutes = Math.floor((Date.now() - new Date(date).getTime()) / 60_000);
-  const bn = (n: number) => n.toLocaleString('bn-BD');
-  if (minutes < 1) return 'এইমাত্র';
-  if (minutes < 60) return `${bn(minutes)} মিনিট আগে`;
-  if (minutes < 1440) return `${bn(Math.floor(minutes / 60))} ঘণ্টা আগে`;
-  if (minutes < 10_080) return `${bn(Math.floor(minutes / 1440))} দিন আগে`;
+  if (minutes < 1) return t`Just now`;
+  if (minutes < 60) return t`${num(minutes)} min ago`;
+  if (minutes < 1440) return t`${num(Math.floor(minutes / 60))} h ago`;
+  if (minutes < 10_080) return t`${num(Math.floor(minutes / 1440))} days ago`;
   return formatDate(date);
 }
+
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** Whether this HH:MM has passed today in Dhaka. An empty time never passes. */
+export const isPast = (time: string) => time !== '' && clock.format() >= time;
+export const formatClock = (time: string) => formatTime(`${dayKey()}T${time}:00+06:00`);
+export const formatWeekday = fmt({ weekday: 'short' });
+export const formatMonth = fmt({ month: 'short', year: '2-digit' });

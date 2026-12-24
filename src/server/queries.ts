@@ -1,5 +1,5 @@
 import 'server-only';
-import mongoose, { Types } from 'mongoose';
+import { Types } from 'mongoose';
 import type * as T from '@/lib/types';
 import { addDays, dayKey, dayRange } from '@/lib/dates';
 import BazaarChecklist from '@/models/BazaarChecklist';
@@ -16,11 +16,14 @@ import Mess from '@/models/Mess';
 import Month from '@/models/Month';
 import Notice from '@/models/Notice';
 import Notification from '@/models/Notification';
+import Poll from '@/models/Poll';
 import SubscriptionRequest from '@/models/SubscriptionRequest';
 import User from '@/models/User';
-import { buildReport } from './accounting';
+import { adminQueries } from './admin-queries';
+import { buildDays, buildReport } from './accounting';
+import { getPlatform } from './platform';
 import {
-  type Actor, AppError, type MessActor, isSubscribed, requireManager, requireMess, requirePermission, requireSuperAdmin, toPermissions,
+  type Actor, AppError, type MessActor, isSubscribed, requireManager, requireMess, requirePermission, toPermissions,
 } from './session';
 
 /* Queries return Mongo documents. NextResponse.json turns ids and dates into the strings lib/types describes. */
@@ -43,23 +46,53 @@ export const activeMonth = (messId: string) =>
   Month.findOne({ messId, isActive: true }).sort({ createdAt: -1 }).lean<any>();
 
 const activeUsers = (messId: string) =>
-  User.find({ messId, role: { $ne: 'Pending' } }).select('name role').sort({ name: 1 }).lean<any[]>();
+  User.find({ messId, role: { $ne: 'Pending' } }).select('name role photoURL').sort({ name: 1 }).lean<any[]>();
 
-export async function monthReport(messId: string, month?: any): Promise<T.MonthReport | null> {
-  const target = month ?? (await activeMonth(messId));
-  if (!target) return null;
-  const monthId = target._id;
+async function monthRows(messId: string, month: any) {
+  const where = { monthId: month._id };
   const [users, meals, expenses, deposits] = await Promise.all([
     activeUsers(messId),
-    Meal.find({ monthId }).select('userId mealCount').lean<any[]>(),
-    Expense.find({ monthId }).select('type amount userId sharedBetween').lean<any[]>(),
-    Deposit.find({ monthId }).select('userId amount').lean<any[]>(),
+    Meal.find(where).select('userId mealCount date breakfast lunch dinner').lean<any[]>(),
+    Expense.find(where).select('type amount userId sharedBetween date description').lean<any[]>(),
+    Deposit.find(where).select('userId amount date').lean<any[]>(),
   ]);
-  return buildReport(target, users, meals, expenses, deposits);
+  return { month, users, meals, expenses, deposits };
+}
+type MonthRows = Awaited<ReturnType<typeof monthRows>>;
+
+/* Members of one mess often load the same month at the same moment, for example after a
+   notification. The rows are read once per change and shared. */
+const shared = new Map<string, Promise<MonthRows>>();
+const MAX_SHARED = 100;
+
+function sharedRows(actor: MessActor, month: any) {
+  const key = `${month._id}:${actor.mess.rev}`;
+  let rows = shared.get(key);
+  if (!rows) {
+    rows = monthRows(actor.mess.id, month);
+    shared.set(key, rows);
+    rows.catch(() => shared.delete(key));
+    setTimeout(() => shared.delete(key), 30_000).unref?.();
+    if (shared.size > MAX_SHARED) shared.delete(shared.keys().next().value!);
+  }
+  return rows;
 }
 
-function me(actor: Actor) {
+const reportOf = (rows: MonthRows) => buildReport(rows.month, rows.users, rows.meals, rows.expenses, rows.deposits);
+const daysOf = (rows: MonthRows, userId: string) => buildDays(rows.month, rows.meals, rows.expenses, rows.deposits, userId);
+
+/** Always read fresh, because changes to the accounts depend on it. */
+export async function monthReport(messId: string): Promise<T.MonthReport | null> {
+  const month = await activeMonth(messId);
+  return month ? reportOf(await monthRows(messId, month)) : null;
+}
+
+async function me(actor: Actor) {
+  const { announcement } = await getPlatform();
   return {
+    language: actor.language,
+    theme: actor.theme,
+    announcement,
     _id: actor.id,
     name: actor.name,
     email: actor.email,
@@ -74,6 +107,7 @@ function me(actor: Actor) {
       suspended: actor.mess.suspended,
       subscribed: actor.mess.subscribed,
       visibleTabs: actor.mess.visibleTabs,
+      mealCutoff: actor.mess.mealCutoff,
     },
   };
 }
@@ -102,7 +136,7 @@ async function menuToday(actor: MessActor): Promise<T.MenuInfo> {
     menu: { breakfast: menu?.breakfast ?? '', lunch: menu?.lunch ?? '', dinner: menu?.dinner ?? '' },
     averages: Object.fromEntries(SLOTS.map((slot) => [slot, average(slot)])) as T.SlotCounts,
     mine: slotCounts(ratings.find((rating) => String(rating.userId?._id) === actor.id)),
-    raters: ratings.map((rating) => ({ name: rating.userId?.name ?? 'সদস্য', ...slotCounts(rating) })),
+    raters: ratings.map((rating) => ({ name: rating.userId?.name ?? 'Member', ...slotCounts(rating) })),
   };
 }
 
@@ -126,9 +160,9 @@ async function home(actor: Actor) {
   const none = (day: string) => ({ day, meals: slotCounts(), pending: null });
   const canApprove = actor.isManager || actor.isSuperAdmin || actor.permissions.canManageMeals;
 
-  const [report, schedules, checklist, contacts, notices, menu, mealsToday, mealsTomorrow, mealRequests] =
+  const [rows, schedules, checklist, contacts, notices, menu, mealsToday, mealsTomorrow, mealRequests, openPolls] =
     await Promise.all([
-      month ? monthReport(messId, month) : null,
+      month ? sharedRows(actor, month) : null,
       month ? schedulesFor(month._id) : [],
       BazaarChecklist.find({ messId }).sort({ createdAt: 1 }).lean(),
       Contact.find({ messId }).sort({ createdAt: 1 }).lean(),
@@ -139,12 +173,61 @@ async function home(actor: Actor) {
       month && canApprove
         ? MealRequest.find({ monthId: month._id, status: 'Pending' }).populate('userId', PERSON).sort({ date: 1 }).lean()
         : [],
+      Poll.countDocuments({ messId, closed: false }),
     ]);
 
+  const names = new Map(rows?.users.map((user) => [String(user._id), user.name as string]));
   return {
-    report, schedules, checklist, contacts, notices, menu, mealRequests,
+    report: rows && reportOf(rows),
+    days: rows ? daysOf(rows, actor.id) : [],
+    activity: rows ? recent(rows, names) : [],
+    openPolls,
+    schedules, checklist, contacts, notices, menu, mealRequests,
     myMeals: { today: mealsToday, tomorrow: mealsTomorrow },
   };
+}
+
+/** The newest deposits and expenses. */
+function recent(rows: MonthRows, names: Map<string, string>) {
+  const nameOf = (row: any) => names.get(String(row.userId)) ?? 'Former member';
+  return [
+    ...rows.expenses.map((row) => ({
+      _id: row._id, kind: 'expense', expenseType: row.type, date: row.date, amount: row.amount,
+      memberName: row.type === 'Single' ? nameOf(row) : 'Mess', description: row.description,
+    })),
+    ...rows.deposits.map((row) => ({
+      _id: row._id, kind: 'deposit', date: row.date, amount: row.amount, memberName: nameOf(row), description: 'Deposit',
+    })),
+  ]
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 7);
+}
+
+async function insights(actor: Actor): Promise<T.Insights> {
+  requireMess(actor);
+  requireTab(actor, 'history');
+  const list = await Month.find({ messId: actor.mess.id }).sort({ createdAt: -1 }).lean<any[]>();
+  const all = await Promise.all(list.map((month) => sharedRows(actor, month)));
+  const current = all.find((rows) => rows.month.isActive);
+  const totals = new Map<string, { label: string; total: number; count: number }>();
+  for (const { description, amount } of current?.expenses ?? []) {
+    const key = description.trim().toLowerCase();
+    const row = totals.get(key) ?? { label: description.trim(), total: 0, count: 0 };
+    totals.set(key, { ...row, total: row.total + amount, count: row.count + 1 });
+  }
+  return {
+    report: current ? reportOf(current) : null,
+    days: current ? daysOf(current, actor.id) : [],
+    topExpenses: [...totals.values()].sort((a, b) => b.total - a.total).slice(0, 8),
+    months: all.map((rows) => reportOf(rows).stats).reverse(),
+  };
+}
+
+async function polls(actor: Actor) {
+  requireMess(actor);
+  return Poll.find({ messId: actor.mess.id })
+    .sort({ closed: 1, createdAt: -1 }).limit(30)
+    .populate('createdBy', 'name').populate('options.votes', 'name').lean();
 }
 
 async function live(actor: Actor) {
@@ -170,6 +253,7 @@ async function live(actor: Actor) {
       _id: row._id,
       title: withoutEmoji(row.title),
       message: withoutEmoji(row.message),
+      url: row.url ?? '/',
       createdAt: row.createdAt,
       read: row.userId ? row.isRead === true : (row.readBy ?? []).some((reader: unknown) => String(reader) === actor.id),
     })),
@@ -204,7 +288,7 @@ async function notices(actor: Actor) {
 
 /** Managers can hide these pages from ordinary members in the settings. */
 function requireTab(actor: MessActor, tab: T.TabKey) {
-  if (actor.role === 'Member' && actor.mess.visibleTabs[tab] === false) throw new AppError('ম্যানেজার এই পেজটি বন্ধ রেখেছেন।', 403);
+  if (actor.role === 'Member' && actor.mess.visibleTabs[tab] === false) throw new AppError('The manager has turned this page off.', 403);
 }
 
 async function ledger(actor: Actor) {
@@ -218,18 +302,18 @@ async function ledger(actor: Actor) {
     Expense.find(where).populate('userId', 'name').lean<any[]>(),
     Deposit.find(where).populate('userId', 'name').lean<any[]>(),
   ]);
-  const nameOf = (row: any) => row.userId?.name ?? 'সাবেক সদস্য';
+  const nameOf = (row: any) => row.userId?.name ?? 'Former member';
   return [
     ...meals.map((row) => ({
       _id: row._id, kind: 'meal', date: row.date, memberName: nameOf(row),
-      description: 'দৈনিক মিল', amount: row.mealCount, slots: slotCounts(row),
+      description: 'Daily meals', amount: row.mealCount, slots: slotCounts(row), userId: row.userId?._id ?? null,
     })),
     ...expenseRows.map((row) => ({
       _id: row._id, kind: 'expense', expenseType: row.type, date: row.date,
-      memberName: row.type === 'Single' ? nameOf(row) : 'মেস', description: row.description, amount: row.amount,
+      memberName: row.type === 'Single' ? nameOf(row) : 'Mess', description: row.description, amount: row.amount,
     })),
     ...deposits.map((row) => ({
-      _id: row._id, kind: 'deposit', date: row.date, memberName: nameOf(row), description: 'টাকা জমা', amount: row.amount,
+      _id: row._id, kind: 'deposit', date: row.date, memberName: nameOf(row), description: 'Deposit', amount: row.amount,
     })),
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
@@ -238,7 +322,7 @@ async function reports(actor: Actor) {
   requireMess(actor);
   requireTab(actor, 'history');
   const rows = await Month.find({ messId: actor.mess.id }).sort({ createdAt: -1 }).lean<any[]>();
-  return Promise.all(rows.map((month) => monthReport(actor.mess.id, month)));
+  return Promise.all(rows.map(async (month) => reportOf(await sharedRows(actor, month))));
 }
 
 async function chat(actor: Actor) {
@@ -261,9 +345,10 @@ async function chat(actor: Actor) {
 
 async function subscription(actor: Actor) {
   requireMess(actor);
-  const [mess, request] = await Promise.all([
+  const [mess, request, platform] = await Promise.all([
     Mess.findById(actor.mess.id).lean<any>(),
     SubscriptionRequest.findOne({ messId: actor.mess.id }).sort({ createdAt: -1 }).lean(),
+    getPlatform(),
   ]);
   const expiresAt = mess.subscriptionExpiresAt ? new Date(mess.subscriptionExpiresAt) : null;
   const active = isSubscribed(mess);
@@ -273,57 +358,8 @@ async function subscription(actor: Actor) {
     expiresAt,
     daysLeft: active && expiresAt ? Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000) : 0,
     request,
-  };
-}
-
-async function admin(actor: Actor) {
-  requireSuperAdmin(actor);
-  const sum = (model: mongoose.Model<any>, field: string) =>
-    model.aggregate([{ $group: { _id: null, sum: { $sum: `$${field}` } } }]).then((rows) => rows[0]?.sum ?? 0);
-
-  const [messes, users, requests, meals, deposits, spent, stats] = await Promise.all([
-    Mess.find().populate('creatorId', 'name email').sort({ createdAt: -1 }).lean<any[]>(),
-    User.find().select('name email role messId createdAt').populate('messId', 'name').sort({ createdAt: -1 }).lean<any[]>(),
-    SubscriptionRequest.find()
-      .populate('messId', 'name code')
-      .populate('userId', 'name email')
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean(),
-    sum(Meal, 'mealCount'),
-    sum(Deposit, 'amount'),
-    sum(Expense, 'amount'),
-    mongoose.connection.db!.stats(),
-  ]);
-
-  const memberCount = new Map<string, number>();
-  for (const user of users) {
-    const key = user.messId && String(user.messId._id);
-    if (key) memberCount.set(key, (memberCount.get(key) ?? 0) + 1);
-  }
-
-  return {
-    totals: { messes: messes.length, users: users.length, meals, deposits, expenses: spent },
-    messes: messes.map((mess) => ({
-      _id: mess._id,
-      name: mess.name,
-      code: mess.code,
-      status: mess.status ?? 'Active',
-      createdAt: mess.createdAt,
-      memberCount: memberCount.get(String(mess._id)) ?? 0,
-      creator: mess.creatorId && { name: mess.creatorId.name, email: mess.creatorId.email },
-      subscriptionExpiresAt: mess.subscriptionExpiresAt ?? null,
-      subscribed: isSubscribed(mess),
-    })),
-    users: users.map((user) => ({
-      _id: user._id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt,
-      messName: user.messId?.name ?? null,
-    })),
-    requests,
-    db: {
-      dataSize: stats.dataSize, storageSize: stats.storageSize, indexSize: stats.indexSize,
-      objects: stats.objects, collections: stats.collections,
-    },
+    plans: platform.plans,
+    paymentNumber: platform.paymentNumber,
   };
 }
 
@@ -338,6 +374,10 @@ async function manageMonths(actor: Actor) {
   return months(actor);
 }
 
-export const queries = {
-  me, home, live, members, months: manageMonths, expenses, notices, ledger, reports, chat, subscription, admin, bazaar,
+export const queries: Record<string, (actor: Actor, params: URLSearchParams) => unknown> = {
+  me, home, live, members, months: manageMonths, expenses, notices, ledger, reports, chat, subscription, bazaar, insights, polls,
+  ...adminQueries,
 };
+
+/** Data that changes only with the user, the mess or the day, so the browser's copy can be checked by its tag. */
+export const TAGGED = new Set(['home', 'live', 'members', 'months', 'expenses', 'notices', 'ledger', 'reports', 'chat', 'bazaar', 'insights', 'polls']);

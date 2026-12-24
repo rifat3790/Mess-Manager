@@ -4,6 +4,7 @@ import { SUPPORT_EMAIL } from '@/lib/config';
 import User from '@/models/User';
 import { AppError, SESSION_COOKIE, verifyIdToken } from '@/server/session';
 import { notifySuperAdmins } from '@/server/notify';
+import { getPlatform } from '@/server/platform';
 
 const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || SUPPORT_EMAIL).toLowerCase();
 
@@ -11,9 +12,9 @@ const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || SUPPORT_EMAIL).toLower
 export async function POST(request: NextRequest) {
   try {
     const { token, name } = await request.json();
-    if (typeof token !== 'string') throw new AppError('লগইন তথ্য পাওয়া যায়নি।', 401);
+    if (typeof token !== 'string') throw new AppError('No login details were received.', 401);
     const identity = await verifyIdToken(token).catch(() => {
-      throw new AppError('লগইন যাচাই করা যায়নি।', 401);
+      throw new AppError('Your login could not be verified.', 401);
     });
 
     await connectToDatabase();
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof AppError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error(error);
-    return NextResponse.json({ error: 'সার্ভারের সাথে সংযোগ করা যায়নি।' }, { status: 500 });
+    return NextResponse.json({ error: 'Could not reach the server.' }, { status: 500 });
   }
 }
 
@@ -48,13 +49,14 @@ async function createUser(identity: Awaited<ReturnType<typeof verifyIdToken>>, c
   // The same person may return with a new Firebase account. Only a verified email proves that.
   const existing = await User.findOne({ email: identity.email });
   if (existing) {
-    if (!identity.emailVerified) throw new AppError('এই ইমেইলে আগে থেকেই অ্যাকাউন্ট আছে। ইমেইল যাচাই করুন।', 409);
+    if (!identity.emailVerified) throw new AppError('An account with this email already exists. Verify your email.', 409);
     existing.firebaseUid = identity.uid;
     await existing.save();
     return;
   }
 
   const isSuperAdmin = identity.emailVerified && identity.email === superAdminEmail;
+  if (!isSuperAdmin && !(await getPlatform()).signupsOpen) throw new AppError('New sign-ups are closed for now.', 403);
   try {
     await User.create({
       firebaseUid: identity.uid,
@@ -68,5 +70,5 @@ async function createUser(identity: Awaited<ReturnType<typeof verifyIdToken>>, c
     if ((error as { code?: number }).code === 11000) return;
     throw error;
   }
-  if (!isSuperAdmin) await notifySuperAdmins('নতুন সাইন-আপ', `${name} (${identity.email}) রেজিস্ট্রেশন করেছেন।`);
+  if (!isSuperAdmin) await notifySuperAdmins('New sign-up', `${name} (${identity.email}) signed up.`);
 }

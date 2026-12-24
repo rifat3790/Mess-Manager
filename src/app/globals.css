@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 @theme {
   --font-sans: var(--font-anek), system-ui, sans-serif;
 
@@ -30,6 +32,18 @@
   --color-info-500: #3a72c4;
   --color-info-700: #24549a;
 
+  /* Fills behind controls, tracks and chat bubbles. */
+  --color-track: #e7edea;
+  --color-edge: #b9c5c0;
+  /* Filled buttons under the pointer. */
+  --color-brand-hover: #0a553f;
+  --color-danger-hover: #a52c20;
+  /* Checked for colour blindness and contrast on both surfaces. */
+  --color-chart-1: #16805f;
+  --color-chart-2: #d18b12;
+  --color-chart-3: #3a72c4;
+  --color-chart-4: #c2567f;
+
   --radius-control: 0.625rem;
   --radius-card: 1rem;
   --shadow-card: 0 1px 2px rgb(18 33 28 / 0.04), 0 4px 16px -8px rgb(18 33 28 / 0.08);
@@ -59,13 +73,51 @@
   }
 }
 
+/* The same names with values for a dark surface. */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-canvas: #0a100e;
+  --color-surface: #121b18;
+  --color-sunken: #19241f;
+  --color-line: #25332d;
+  --color-ink: #edf4f1;
+  --color-body: #bac8c2;
+  --color-muted: #8d9f97;
+  --color-track: #1f2c27;
+  --color-edge: #4b5e56;
+
+  --color-brand-50: #153127;
+  --color-brand-100: #1d4335;
+  --color-brand-300: #3f9474;
+  --color-brand-500: #2aa37c;
+  --color-brand-600: #137e5d;
+  --color-brand-700: #74d6b0;
+  --color-brand-900: #0f3429;
+  --color-brand-950: #070d0b;
+  --color-brand-hover: #18956f;
+  --color-gold-50: #30260f;
+  --color-gold-700: #f2c46d;
+  --color-danger-50: #381c18;
+  --color-danger-500: #d14a3c;
+  --color-danger-700: #ffa195;
+  --color-danger-hover: #e05c4e;
+  --color-info-50: #16263e;
+  --color-info-700: #9cc3f7;
+  --color-chart-1: #2aa37c;
+  --color-chart-2: #c98500;
+  --color-chart-3: #4f86d9;
+  --color-chart-4: #cf5f8c;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-float: 0 16px 48px -12px rgb(0 0 0 / 0.7);
+}
+
 @layer base {
   html {
     background: var(--color-canvas);
     color: var(--color-body);
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
-    scrollbar-color: #c3cfca transparent;
+    scrollbar-color: var(--color-edge) transparent;
     scrollbar-width: thin;
   }
   body {
@@ -99,6 +151,26 @@
     animation: enter 0.42s var(--ease-out-soft) both;
     animation-delay: calc(var(--i, 0) * 45ms);
   }
+  /* Bars grow from their baseline. */
+  .grow-y { animation: grow-y 0.6s var(--ease-out-soft) both; transform-origin: bottom; }
+  .grow-x { animation: grow-x 0.7s var(--ease-out-soft) both; transform-origin: left; }
+  .draw { stroke-dasharray: 1; animation: draw 1s var(--ease-out-soft) both; }
+  /* A slow light behind the balance. */
+  .aurora {
+    position: absolute;
+    inset: -40%;
+    pointer-events: none;
+    background:
+      radial-gradient(closest-side, rgb(42 163 124 / 0.5), transparent) 78% 12% / 55% 75% no-repeat,
+      radial-gradient(closest-side, rgb(234 169 52 / 0.2), transparent) 96% 74% / 40% 55% no-repeat;
+    animation: drift 16s ease-in-out infinite alternate;
+  }
+  /* Cards lift a little under a mouse. */
+  .lift { transition: transform 0.25s var(--ease-out-soft), box-shadow 0.25s, border-color 0.25s; }
+  @media (hover: hover) {
+    .lift:hover { transform: translateY(-3px); box-shadow: var(--shadow-float); }
+  }
+  .ring-bell { animation: bell 0.9s ease-in-out; transform-origin: 50% 10%; }
   .no-scrollbar {
     scrollbar-width: none;
     &::-webkit-scrollbar { display: none; }
@@ -114,6 +186,23 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+@keyframes grow-y { from { transform: scaleY(0); } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes drift { to { transform: translate3d(-7%, 6%, 0) scale(1.12); } }
+@keyframes bell {
+  15%, 55% { transform: rotate(14deg); }
+  35%, 75% { transform: rotate(-12deg); }
+}
+
+/* Changing the theme spreads out from the button. Its position is set by the script. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-new(root) { animation: reveal 0.55s var(--ease-out-soft); }
+@keyframes reveal {
+  from { clip-path: circle(0 at var(--x, 50%) var(--y, 0)); }
+  to { clip-path: circle(150vmax at var(--x, 50%) var(--y, 0)); }
 }
 
 @media print {

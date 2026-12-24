@@ -2,8 +2,9 @@
 
 import { type ComponentProps, type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Loader2, LockKeyhole, type LucideIcon, Minus, Plus, Search } from 'lucide-react';
-import { bn } from '@/lib/format';
+import { num } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
 
 const TONES = {
   neutral: 'bg-sunken text-body',
@@ -15,10 +16,10 @@ const TONES = {
 export type Tone = keyof typeof TONES;
 
 const BUTTONS = {
-  primary: 'bg-brand-600 text-white shadow-sm hover:bg-brand-700',
+  primary: 'bg-brand-600 text-white shadow-sm hover:bg-brand-hover',
   secondary: 'border border-line bg-surface text-ink hover:bg-sunken',
   ghost: 'text-body hover:bg-sunken hover:text-ink',
-  danger: 'bg-danger-500 text-white hover:bg-danger-700',
+  danger: 'bg-danger-500 text-white hover:bg-danger-hover',
   dangerGhost: 'text-danger-700 hover:bg-danger-50',
 } as const;
 
@@ -91,7 +92,7 @@ export function Card({ className, order, style, ...props }: ComponentProps<'sect
 export function CardHeader({ title, hint, children }: { title: string; hint?: ReactNode; children?: ReactNode }) {
   return (
     <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 pt-3 pb-2 sm:px-5">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-28">
         <h2 className="text-base">{title}</h2>
         {hint && <p className="text-sm text-muted">{hint}</p>}
       </div>
@@ -166,7 +167,7 @@ export const Skeleton = ({ className }: { className?: string }) => (
 
 export function PageSkeleton() {
   return (
-    <div aria-label="লোড হচ্ছে" className="space-y-4">
+    <div aria-label={t`Loading`} className="space-y-4">
       <Skeleton className="h-9 w-48" />
       <Skeleton className="h-36 rounded-card" />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -181,7 +182,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
   return (
     <Card className="flex flex-col items-center gap-4 p-8 text-center">
       <p className="text-body">{message}</p>
-      <Button variant="secondary" onClick={onRetry}>আবার চেষ্টা করুন</Button>
+      <Button variant="secondary" onClick={onRetry}>{t`Try again`}</Button>
     </Card>
   );
 }
@@ -243,7 +244,7 @@ export function Switch({ checked, onChange, label, hint, disabled }: { checked: 
         <span className="block font-medium text-ink">{label}</span>
         {hint && <span className="block text-sm text-muted">{hint}</span>}
       </span>
-      <span className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200', checked ? 'bg-brand-600' : 'bg-[#c9d4cf]')}>
+      <span className={cn('relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200', checked ? 'bg-brand-600' : 'bg-edge')}>
         <span className={cn('absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform duration-200 ease-out-soft', checked && 'translate-x-5')} />
       </span>
     </button>
@@ -259,7 +260,7 @@ export function Segments<V extends string>({ value, onChange, options, label, cl
     if (button && list) list.scrollTo({ left: button.offsetLeft - (list.clientWidth - button.clientWidth) / 2, behavior: 'smooth' });
   }, [value]);
   return (
-    <div role="tablist" aria-label={label} className={cn('no-scrollbar relative flex max-w-full gap-1 overflow-x-auto rounded-control bg-[#e7edea] p-1', className)}>
+    <div role="tablist" aria-label={label} className={cn('no-scrollbar relative flex max-w-full gap-1 overflow-x-auto rounded-control bg-track p-1', className)}>
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -304,12 +305,12 @@ export function Chip({ selected, onClick, children }: { selected?: boolean; onCl
 export function Stepper({ value, onChange, label, max = 10, step = 0.5, className }: { value: number; onChange: (value: number) => void; label: string; max?: number; step?: number; className?: string }) {
   const button = 'inline-flex h-9 w-9 min-w-0 items-center justify-center rounded-[7px] text-body hover:bg-surface hover:text-ink disabled:opacity-35 transition active:scale-90';
   return (
-    <div role="group" aria-label={label} className={cn('inline-flex items-center rounded-control bg-[#edf2f0] p-0.5', className)}>
-      <button type="button" aria-label={`${label} কমান`} disabled={value <= 0} onClick={() => onChange(Math.max(0, value - step))} className={button}>
+    <div role="group" aria-label={label} className={cn('inline-flex items-center rounded-control bg-track p-0.5', className)}>
+      <button type="button" aria-label={t`Decrease: ${label}`} disabled={value <= 0} onClick={() => onChange(Math.max(0, value - step))} className={button}>
         <Minus className="size-4" />
       </button>
-      <output className={cn('w-9 min-w-6 text-center font-semibold tabular-nums', value > 0 ? 'text-brand-700' : 'text-muted')}>{bn(value, 1)}</output>
-      <button type="button" aria-label={`${label} বাড়ান`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + step))} className={button}>
+      <output className={cn('w-9 min-w-6 text-center font-semibold tabular-nums', value > 0 ? 'text-brand-700' : 'text-muted')}>{num(value, 1)}</output>
+      <button type="button" aria-label={t`Increase: ${label}`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + step))} className={button}>
         <Plus className="size-4" />
       </button>
     </div>
@@ -319,7 +320,7 @@ export function Stepper({ value, onChange, label, max = 10, step = 0.5, classNam
 export function Progress({ value, tone = 'brand' }: { value: number; tone?: 'brand' | 'gold' | 'danger' | 'info' }) {
   const color = { brand: 'bg-brand-500', gold: 'bg-gold-400', danger: 'bg-danger-500', info: 'bg-info-500' }[tone];
   return (
-    <div role="progressbar" aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-[#e7edea]">
+    <div role="progressbar" aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-track">
       <div className={cn('h-full origin-left rounded-full transition-transform duration-700 ease-out-soft', color)} style={{ transform: `scaleX(${Math.min(100, Math.max(0, value)) / 100})` }} />
     </div>
   );
@@ -352,7 +353,7 @@ export function Count({ value, format }: { value: number; format: (value: number
 
 /* Dialogs use the browser's own <dialog>: it traps focus, closes on Escape and covers the page. */
 
-export function Modal({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode }) {
+export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -371,14 +372,17 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={(event) => event.target === ref.current && onClose()}
-      className="fixed inset-x-0 top-auto bottom-0 m-0 max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-body shadow-float backdrop:bg-brand-950/45 backdrop:animate-fade open:flex open:animate-sheet sm:inset-0 sm:m-auto sm:h-fit sm:max-w-lg sm:rounded-2xl sm:open:animate-pop"
+      className={cn(
+        'fixed inset-x-0 top-auto bottom-0 m-0 max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-surface p-0 text-body shadow-float backdrop:bg-brand-950/45 backdrop:animate-fade open:flex open:animate-sheet sm:inset-0 sm:m-auto sm:h-fit sm:rounded-2xl sm:open:animate-pop',
+        wide ? 'sm:max-w-4xl' : 'sm:max-w-lg',
+      )}
     >
       {open && (
         <>
           <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-line sm:hidden" aria-hidden />
           <header className="flex shrink-0 items-center justify-between gap-4 px-5 pt-3 pb-2 sm:pt-4">
             <h2 id={titleId} className="text-lg">{title}</h2>
-            <Button variant="ghost" size="sm" onClick={onClose} className="-mr-2">বন্ধ করুন</Button>
+            <Button variant="ghost" size="sm" onClick={onClose} className="-mr-2">{t`Close`}</Button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">{children}</div>
           {footer && <footer className="pb-safe shrink-0 border-t border-line"><div className="flex justify-end gap-2 px-5 py-3">{footer}</div></footer>}
@@ -411,7 +415,7 @@ export function Confirm({ value, onClose }: { value: Confirmation | null; onClos
       title={value?.title ?? ''}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>থাক</Button>
+          <Button variant="secondary" onClick={onClose}>{t`Keep it`}</Button>
           <Button variant="danger" busy={busy} onClick={proceed}>{value?.action}</Button>
         </>
       }
@@ -424,7 +428,7 @@ export function Confirm({ value, onClose }: { value: Confirmation | null; onClos
 export function Denied() {
   return (
     <Card>
-      <Empty icon={LockKeyhole} title="এই পেজের অনুমতি আপনার নেই">দরকার হলে মেসের ম্যানেজারকে বলুন।</Empty>
+      <Empty icon={LockKeyhole} title={t`You do not have access to this page`}>{t`Ask the manager of your mess if you need it.`}</Empty>
     </Card>
   );
 }

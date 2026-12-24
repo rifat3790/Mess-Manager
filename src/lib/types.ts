@@ -1,3 +1,6 @@
+import type { Language } from './i18n';
+
+export type Theme = 'light' | 'dark' | 'system';
 export type Role = 'Super Admin' | 'Manager' | 'Member' | 'Pending';
 export type Slot = 'breakfast' | 'lunch' | 'dinner';
 export type SlotCounts = Record<Slot, number>;
@@ -31,8 +34,13 @@ export interface Me {
     code: string;
     suspended: boolean;
     visibleTabs: VisibleTabs;
+    /** Latest time to ask for today's meals, as HH:MM. Empty means any time. */
+    mealCutoff: string;
     subscribed: boolean;
   } | null;
+  language?: Language;
+  theme?: Theme;
+  announcement: string;
 }
 
 export interface Person {
@@ -51,6 +59,7 @@ export interface Member extends Person {
 export interface MemberStat {
   _id: string;
   name: string;
+  photoURL?: string;
   role: Role;
   totalMeal: number;
   mealCost: number;
@@ -108,6 +117,7 @@ export interface LedgerEntry {
   description: string;
   amount: number;
   slots?: SlotCounts;
+  userId?: string | null;
 }
 
 export interface Notice {
@@ -123,6 +133,7 @@ export interface Notification {
   _id: string;
   title: string;
   message: string;
+  url: string;
   createdAt: string;
   read: boolean;
 }
@@ -176,6 +187,36 @@ export interface Home {
   menu: MenuInfo;
   myMeals: { today: DayMeals; tomorrow: DayMeals };
   mealRequests: MealRequest[];
+  days: DayStat[];
+  activity: LedgerEntry[];
+  openPolls: number;
+}
+
+export interface DayStat {
+  day: string;
+  meals: number;
+  breakfast: number;
+  lunch: number;
+  dinner: number;
+  mine: number;
+  spent: number;
+  deposited: number;
+}
+
+export interface Insights {
+  report: MonthReport | null;
+  days: DayStat[];
+  topExpenses: { label: string; total: number; count: number }[];
+  months: MonthStats[];
+}
+
+export interface Poll {
+  _id: string;
+  question: string;
+  closed: boolean;
+  createdAt: string;
+  createdBy: { _id: string; name: string } | null;
+  options: { _id: string; text: string; votes: { _id: string; name: string }[] }[];
 }
 
 export interface Live {
@@ -218,6 +259,23 @@ export interface Subscription {
   expiresAt: string | null;
   daysLeft: number;
   request: SubscriptionRequest | null;
+  plans: Plan[];
+  paymentNumber: string;
+}
+
+export interface Plan {
+  months: number;
+  price: number;
+}
+
+export interface PlatformSettings {
+  paymentNumber: string;
+  plans: Plan[];
+  signupsOpen: boolean;
+  /** Free days for a new mess. */
+  trialDays: number;
+  /** Shown at the top of every page. Empty means none. */
+  announcement: string;
 }
 
 export interface AdminMess {
@@ -230,6 +288,15 @@ export interface AdminMess {
   creator: { name: string; email: string } | null;
   subscriptionExpiresAt: string | null;
   subscribed: boolean;
+  /** Date of the newest meal, or null when there are none. */
+  lastMeal: string | null;
+}
+
+export interface AdminMessDetail {
+  members: { _id: string; name: string; email: string; role: Role }[];
+  report: MonthReport | null;
+  days: DayStat[];
+  payments: SubscriptionRequest[];
 }
 
 export interface AdminUser {
@@ -237,14 +304,51 @@ export interface AdminUser {
   name: string;
   email: string;
   role: Role;
+  photoURL?: string;
+  blocked: boolean;
   messName: string | null;
   createdAt: string;
 }
 
 export interface AdminData {
-  totals: { messes: number; users: number; meals: number; deposits: number; expenses: number };
   messes: AdminMess[];
   users: AdminUser[];
   requests: SubscriptionRequest[];
-  db: { dataSize: number; storageSize: number; indexSize: number; objects: number; collections: number };
+}
+
+export interface AdminMonth {
+  /** YYYY-MM */
+  month: string;
+  users: number;
+  messes: number;
+  revenue: number;
+  payments: number;
+}
+
+export interface AdminInsights {
+  totals: { meals: number; deposits: number; expenses: number; messages: number; revenue: number; devices: number };
+  months: AdminMonth[];
+  /** The last 30 days. */
+  days: { day: string; meals: number; messages: number; spent: number }[];
+  methods: { label: string; count: number; total: number }[];
+  plans: { months: number; count: number; total: number }[];
+  topMesses: { _id: string; name: string; meals: number }[];
+}
+
+export interface AdminLogRow {
+  _id: string;
+  actorName: string;
+  action: string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface AdminSystem {
+  /** Round trip to the database in milliseconds. */
+  latency: number;
+  uptime: number;
+  dataSize: number;
+  storageSize: number;
+  indexSize: number;
+  collections: { name: string; count: number; size: number }[];
 }

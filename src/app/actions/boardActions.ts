@@ -15,14 +15,14 @@ export async function saveNotice(title: string, content: string, noticeId?: stri
   return run(async (actor) => {
     requirePermission(actor, 'canManageNotices');
     requireSubscription(actor);
-    const values = { title: text(title, 'শিরোনাম', 120), content: text(content, 'বিবরণ', 3000) };
+    const values = { title: text(title, 'Title', 120), content: text(content, 'Description', 3000) };
     if (noticeId) {
       const updated = await Notice.findOneAndUpdate({ _id: id(noticeId), messId: actor.mess.id }, values);
-      if (!updated) throw new AppError('নোটিশটি পাওয়া যায়নি।');
+      if (!updated) throw new AppError('This notice could not be found.');
       return;
     }
     await Notice.create({ ...values, createdBy: actor.id, messId: actor.mess.id });
-    await notify('নতুন নোটিশ', values.title, { messId: actor.mess.id });
+    await notify('New notice', values.title, { messId: actor.mess.id });
   });
 }
 
@@ -52,8 +52,8 @@ export async function saveMenu(menu: Record<Slot, string>) {
       { upsert: true },
     );
     await notify(
-      'আজকের মেনু',
-      `সকাল: ${values.breakfast || '—'}, দুপুর: ${values.lunch || '—'}, রাত: ${values.dinner || '—'}`,
+      "Today's menu",
+      `Breakfast: ${values.breakfast || '—'}, lunch: ${values.lunch || '—'}, dinner: ${values.dinner || '—'}`,
       { messId: actor.mess.id },
     );
   });
@@ -63,7 +63,7 @@ export async function rateMenu(slot: Slot, rating: number) {
   return run(async (actor) => {
     requireMess(actor);
     const field = oneOf(slot, ['breakfast', 'lunch', 'dinner'] as const);
-    const value = Math.round(number(rating, 'রেটিং', 1, 5));
+    const value = Math.round(number(rating, 'Rating', 1, 5));
     const today = dayKey();
     await MenuRating.updateOne(
       { userId: actor.id, date: dayRange(today) },
@@ -77,11 +77,11 @@ export async function saveContact(input: { _id?: string; designation: string; na
   return run(async (actor) => {
     requirePermission(actor, 'canManageDeposits');
     const values = {
-      designation: text(input?.designation, 'পদবি', 60),
-      name: text(input?.name, 'নাম', 60),
-      phone: text(input?.phone, 'ফোন নম্বর', 20),
+      designation: text(input?.designation, 'Role or title', 60),
+      name: text(input?.name, 'Name', 60),
+      phone: text(input?.phone, 'Phone number', 20),
     };
-    if (!/^\+?[\d\s-]{6,20}$/.test(values.phone)) throw new AppError('সঠিক ফোন নম্বর দিন।');
+    if (!/^\+?[\d\s-]{6,20}$/.test(values.phone)) throw new AppError('Enter a valid phone number.');
     if (input._id) await Contact.updateOne({ _id: id(input._id), messId: actor.mess.id }, values);
     else await Contact.create({ ...values, messId: actor.mess.id });
   });

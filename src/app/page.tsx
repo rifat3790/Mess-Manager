@@ -5,8 +5,8 @@ import { Dashboard } from '@/components/home/Dashboard';
 import { PageSkeleton } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
 
-const AdminConsole = dynamic(() => import('@/components/admin/AdminConsole'), { loading: PageSkeleton });
+const Overview = dynamic(() => import('@/components/admin/Overview'), { loading: PageSkeleton });
 
 export default function HomePage() {
-  return useMe().role === 'Super Admin' ? <AdminConsole /> : <Dashboard />;
+  return useMe().role === 'Super Admin' ? <Overview /> : <Dashboard />;
 }

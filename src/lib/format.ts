@@ -1,11 +1,19 @@
 import type { Me, Permission, Slot } from './types';
+import { getLanguage, t } from './i18n';
 
-export const bn = (value: number, digits = 0) =>
-  value.toLocaleString('bn-BD', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+const formatters = new Map<string, Intl.NumberFormat>();
+
+export function num(value: number, digits = 0) {
+  const locale = getLanguage() === 'bn' ? 'bn-BD' : 'en-IN';
+  const key = `${locale}${digits}`;
+  let formatter = formatters.get(key);
+  if (!formatter) formatters.set(key, (formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: digits })));
+  return formatter.format(value);
+}
 
 export const money = (value: number, digits = 0) => {
   const rounded = Number(value.toFixed(digits));
-  return `${rounded < 0 ? '−' : ''}৳${bn(Math.abs(rounded), digits)}`;
+  return t`${rounded < 0 ? '−' : ''}৳${num(Math.abs(rounded), digits)}`;
 };
 
 export const signedMoney = (value: number) => `${Math.round(value) > 0 ? '+' : ''}${money(value)}`;
@@ -13,23 +21,23 @@ export const signedMoney = (value: number) => `${Math.round(value) > 0 ? '+' : '
 export function bytes(value: number) {
   const units = ['B', 'KB', 'MB', 'GB'];
   const step = value > 0 ? Math.min(Math.floor(Math.log(value) / Math.log(1024)), 3) : 0;
-  return `${bn(value / 1024 ** step, 1)} ${units[step]}`;
+  return `${num(value / 1024 ** step, 1)} ${units[step]}`;
 }
 
 export const SLOTS: { key: Slot; label: string }[] = [
-  { key: 'breakfast', label: 'সকাল' },
-  { key: 'lunch', label: 'দুপুর' },
-  { key: 'dinner', label: 'রাত' },
+  { key: 'breakfast', get label() { return t`Breakfast`; } },
+  { key: 'lunch', get label() { return t`Lunch`; } },
+  { key: 'dinner', get label() { return t`Dinner`; } },
 ];
 
 export const ROLE_LABEL = {
-  'Super Admin': 'সুপার অ্যাডমিন',
-  Manager: 'ম্যানেজার',
-  Member: 'সদস্য',
-  Pending: 'অপেক্ষমাণ',
+  get 'Super Admin'() { return t`Super admin`; },
+  get Manager() { return t`Manager`; },
+  get Member() { return t`Member`; },
+  get Pending() { return t`Waiting`; },
 } as const;
 
-export const EXPENSE_LABEL = { Meal: 'বাজার', Joint: 'যৌথ', Single: 'ব্যক্তিগত' } as const;
+export const EXPENSE_LABEL = { get Meal() { return t`Bazaar`; }, get Joint() { return t`Shared`; }, get Single() { return t`Personal`; } } as const;
 export const EXPENSE_TONE = { Meal: 'brand', Joint: 'gold', Single: 'info' } as const;
 
 export const isManager = (me: Me) => me.role === 'Manager' || me.role === 'Super Admin';

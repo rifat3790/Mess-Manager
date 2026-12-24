@@ -18,9 +18,9 @@ export async function startMonth(name: string, startDate: string, carryBalance: 
   return run(async (actor) => {
     requireManager(actor);
     const messId = actor.mess.id;
-    const title = text(name, 'মাসের নাম', 40);
-    if (!isDayKey(startDate)) throw new AppError('সঠিক তারিখ দিন।');
-    if (await Month.exists({ messId, name: title })) throw new AppError('এই নামে একটি মাস আগে থেকেই আছে।');
+    const title = text(name, 'Month name', 40);
+    if (!isDayKey(startDate)) throw new AppError('Choose a valid date.');
+    if (await Month.exists({ messId, name: title })) throw new AppError('A month with this name already exists.');
 
     const date = dayStart(startDate);
     const previous = carryBalance === true ? await monthReport(messId) : null;
@@ -47,7 +47,7 @@ export async function startMonth(name: string, startDate: string, carryBalance: 
     }
     const cutoff = new Date(Math.min(date.getTime(), Date.now()));
     await Notification.deleteMany({ messId, createdAt: { $lt: cutoff } });
-    await notify('নতুন মাস শুরু হয়েছে', `${title} মাসের হিসাব শুরু হয়েছে।`, { messId });
+    await notify('New month started', `The accounts for ${title} have started.`, { messId });
   });
 }
 
@@ -56,7 +56,7 @@ export async function setActiveMonth(monthId: string) {
     requireManager(actor);
     const messId = actor.mess.id;
     const month = await Month.findOneAndUpdate({ _id: id(monthId), messId }, { isActive: true });
-    if (!month) throw new AppError('মাসটি পাওয়া যায়নি।');
+    if (!month) throw new AppError('This month could not be found.');
     await Month.updateMany({ messId, _id: { $ne: month._id } }, { isActive: false });
   });
 }

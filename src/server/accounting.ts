@@ -1,7 +1,8 @@
-import type { MemberStat, MonthReport, Role } from '@/lib/types';
+import { addDays, dayKey } from '@/lib/dates';
+import type { DayStat, MemberStat, MonthReport, Role } from '@/lib/types';
 
 type Id = { toString(): string };
-interface UserRow { _id: Id; name: string; role: Role }
+interface UserRow { _id: Id; name: string; role: Role; photoURL?: string }
 interface MealRow { userId?: Id; mealCount: number }
 interface DepositRow { userId?: Id; amount: number }
 interface ExpenseRow { type: string; amount: number; userId?: Id | null; sharedBetween?: Id[] }
@@ -56,7 +57,7 @@ export function buildReport(
     const deposit = depositBy.get(key) ?? 0;
     const totalCost = mealCost + singleCost + jointCost;
     return {
-      _id: key, name: user.name, role: user.role,
+      _id: key, name: user.name, role: user.role, photoURL: user.photoURL,
       totalMeal, mealCost, singleCost, jointCost, totalCost, deposit, balance: deposit - totalCost,
     };
   });
@@ -78,4 +79,47 @@ export function buildReport(
     },
     members,
   };
+}
+
+const MAX_DAYS = 31;
+
+interface DayRow { date: Date }
+
+/** Meals, spending and deposits of each day, for the charts. Covers the month so far, at most its last 31 days. */
+export function buildDays(
+  month: { startDate: Date },
+  meals: (DayRow & MealRow & Partial<Record<'breakfast' | 'lunch' | 'dinner', number>>)[],
+  expenses: (DayRow & ExpenseRow)[],
+  deposits: (DayRow & DepositRow)[],
+  userId: string,
+): DayStat[] {
+  const start = dayKey(month.startDate);
+  const today = dayKey();
+  const newest = [...meals, ...expenses, ...deposits].reduce((last, row) => (dayKey(row.date) > last ? dayKey(row.date) : last), start);
+  // A month that was left open for long ends its chart at the last entry, not today.
+  const planned = addDays(start, MAX_DAYS - 1);
+  const end = today < planned ? (newest > today ? newest : today < start ? start : today) : newest > planned ? newest : planned;
+  const earliest = addDays(end, 1 - MAX_DAYS);
+  const days = new Map<string, DayStat>();
+  for (let day = earliest > start ? earliest : start; day <= end; day = addDays(day, 1)) {
+    days.set(day, { day, meals: 0, breakfast: 0, lunch: 0, dinner: 0, mine: 0, spent: 0, deposited: 0 });
+  }
+  for (const meal of meals) {
+    const row = days.get(dayKey(meal.date));
+    if (!row) continue;
+    row.meals += meal.mealCount;
+    row.breakfast += meal.breakfast ?? 0;
+    row.lunch += meal.lunch ?? 0;
+    row.dinner += meal.dinner ?? 0;
+    if (meal.userId?.toString() === userId) row.mine += meal.mealCount;
+  }
+  for (const expense of expenses) {
+    const row = days.get(dayKey(expense.date));
+    if (row) row.spent += expense.amount;
+  }
+  for (const deposit of deposits) {
+    const row = days.get(dayKey(deposit.date));
+    if (row) row.deposited += deposit.amount;
+  }
+  return [...days.values()];
 }

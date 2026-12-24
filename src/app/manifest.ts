@@ -5,13 +5,12 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     id: '/',
     name: APP_NAME,
-    short_name: 'মেস',
-    description: 'মিল, বাজার, জমা আর খরচের হিসাব এক জায়গায়।',
-    lang: 'bn',
+    short_name: 'Mess',
+    description: 'Meals, bazaar, deposits and expenses in one place.',
+    lang: 'en',
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    orientation: 'portrait',
     background_color: '#f3f6f5',
     theme_color: '#ffffff',
     categories: ['finance', 'productivity'],
@@ -21,8 +20,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     shortcuts: [
-      { name: 'খতিয়ান', url: '/ledger' },
-      { name: 'চ্যাট', url: '/chat' },
+      { name: 'Ledger', url: '/ledger' },
+      { name: 'Chat', url: '/chat' },
     ],
   };
 }

@@ -1,4 +1,4 @@
-export const APP_NAME = 'মেস ম্যানেজার';
+export const APP_NAME = 'Mess Manager';
 export const SUPPORT_EMAIL = 'mdrifayethossen@gmail.com';
 export const PAYMENT_NUMBER = '01952321390';
 export const PAYMENT_METHODS = ['bKash', 'Nagad', 'Rocket'] as const;

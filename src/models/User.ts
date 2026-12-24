@@ -15,6 +15,9 @@ export interface IUser extends Document {
     canManageNotices: boolean;
     canManageBazaar: boolean;
   };
+  blocked?: boolean;
+  language?: 'en' | 'bn';
+  theme?: 'light' | 'dark' | 'system';
   createdAt: Date;
 }
 
@@ -33,6 +36,9 @@ const UserSchema: Schema = new Schema({
     canManageNotices: { type: Boolean, default: false },
     canManageBazaar: { type: Boolean, default: false }
   },
+  blocked: { type: Boolean, default: false },
+  language: { type: String, enum: ['en', 'bn'] },
+  theme: { type: String, enum: ['light', 'dark', 'system'] },
   createdAt: { type: Date, default: Date.now },
 });
 

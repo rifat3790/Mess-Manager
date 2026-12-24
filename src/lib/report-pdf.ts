@@ -1,6 +1,7 @@
 import { formatDate } from './dates';
-import { bn, money, signedMoney } from './format';
+import { num, money, signedMoney } from './format';
 import type { MemberStat, MonthReport } from './types';
+import { t } from '@/lib/i18n';
 
 /* jsPDF cannot join Bangla letters correctly, but the browser can. Each A4 page is
    therefore drawn on a canvas and placed in the PDF as an image. Sizes are in mm. */
@@ -11,13 +12,13 @@ const SCALE = 8;
 const ROW = 9;
 
 const COLUMNS: { label: string; right: number; value: (member: MemberStat) => string }[] = [
-  { label: 'মিল', right: 76, value: (m) => bn(m.totalMeal, 1) },
-  { label: 'মিল খরচ', right: 97, value: (m) => money(m.mealCost) },
-  { label: 'যৌথ', right: 115, value: (m) => money(m.jointCost) },
-  { label: 'ব্যক্তিগত', right: 135, value: (m) => money(m.singleCost) },
-  { label: 'মোট খরচ', right: 156, value: (m) => money(m.totalCost) },
-  { label: 'জমা', right: 175, value: (m) => money(m.deposit) },
-  { label: 'ব্যালেন্স', right: 194, value: (m) => signedMoney(m.balance) },
+  { get label() { return t`Meals`; }, right: 76, value: (m) => num(m.totalMeal, 1) },
+  { get label() { return t`Meal cost`; }, right: 97, value: (m) => money(m.mealCost) },
+  { get label() { return t`Shared`; }, right: 115, value: (m) => money(m.jointCost) },
+  { get label() { return t`Personal`; }, right: 135, value: (m) => money(m.singleCost) },
+  { get label() { return t`Total cost`; }, right: 156, value: (m) => money(m.totalCost) },
+  { get label() { return t`Deposits`; }, right: 175, value: (m) => money(m.deposit) },
+  { get label() { return t`Balance`; }, right: 194, value: (m) => signedMoney(m.balance) },
 ];
 
 export async function downloadReport({ stats, members }: MonthReport, messName: string) {
@@ -50,28 +51,28 @@ export async function downloadReport({ stats, members }: MonthReport, messName: 
     y = 20;
   };
   const finishPage = () => {
-    text(`মেস ম্যানেজার, ${formatDate(new Date())}`, MARGIN, HEIGHT - 10, 3, '#64756e');
+    text(t`Mess Manager, ${formatDate(new Date())}`, MARGIN, HEIGHT - 10, 3, '#64756e');
     if (pages > 0) pdf.addPage();
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, WIDTH, HEIGHT);
     pages += 1;
   };
   const header = () => {
     box(MARGIN, y, WIDTH - MARGIN * 2, 8, '#0a2c23');
-    text('সদস্য', MARGIN + 3, y + 5.4, 3.3, '#ffffff', 600);
+    text(t`Member`, MARGIN + 3, y + 5.4, 3.3, '#ffffff', 600);
     for (const column of COLUMNS) text(column.label, column.right, y + 5.4, 3.3, '#ffffff', 600, 'right');
     y += 8;
   };
 
   newPage();
   text(messName, MARGIN, y, 7.5, '#12211c', 600, 'left', WIDTH - MARGIN * 2);
-  text(`${stats.monthName} মাসের হিসাব`, MARGIN, y + 7, 4.2, '#64756e');
+  text(t`Accounts for ${stats.monthName}`, MARGIN, y + 7, 4.2, '#64756e');
   y += 14;
   const summary = [
-    ['মিল রেট', money(stats.mealRate, 2)],
-    ['মোট মিল', bn(stats.totalMeals, 1)],
-    ['মোট জমা', money(stats.totalDeposit)],
-    ['মোট খরচ', money(stats.totalExpense)],
-    ['হাতে আছে', money(stats.balance)],
+    [t`Meal rate`, money(stats.mealRate, 2)],
+    [t`Total meals`, num(stats.totalMeals, 1)],
+    [t`Total deposit`, money(stats.totalDeposit)],
+    [t`Total cost`, money(stats.totalExpense)],
+    [t`In hand`, money(stats.balance)],
   ];
   box(MARGIN, y, WIDTH - MARGIN * 2, 17, '#f3f6f5');
   summary.forEach(([label, value], index) => {

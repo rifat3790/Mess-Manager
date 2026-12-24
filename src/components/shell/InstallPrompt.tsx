@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { EllipsisVertical, Share, SquarePlus, X } from 'lucide-react';
 import { Button, IconButton, Modal } from '@/components/ui';
 import { Logo } from './Logo';
+import { num } from '@/lib/format';
+import { t } from '@/lib/i18n';
 
 interface InstallEvent extends Event {
   prompt: () => Promise<void>;
@@ -86,35 +88,35 @@ export function InstallProvider({ children }: { children: React.ReactNode }) {
       {children}
       {banner && (
         <aside
-          aria-label="অ্যাপ ইনস্টল"
+          aria-label={t`Install the app`}
           className="fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md animate-pop items-center gap-3 rounded-2xl bg-brand-950 p-3 pl-4 text-white shadow-float print:hidden"
         >
           <Logo />
           <div className="min-w-0 flex-1">
-            <p className="font-semibold">অ্যাপটি ফোনে রাখুন</p>
-            <p className="text-sm text-white/75">হোম স্ক্রিন থেকে এক চাপে খুলবে</p>
+            <p className="font-semibold">{t`Keep the app on your phone`}</p>
+            <p className="text-sm text-white/75">{t`Opens from the home screen in one tap`}</p>
           </div>
-          <Button size="sm" onClick={install} className="bg-white text-brand-900 hover:bg-brand-50">ইনস্টল</Button>
-          <IconButton icon={X} label="এখন না" onClick={snooze} className="-ml-1 text-white/70 hover:bg-white/10 hover:text-white" />
+          <Button size="sm" onClick={install} className="bg-white text-[#0a2c23] hover:bg-white/90">{t`Install`}</Button>
+          <IconButton icon={X} label={t`Not now`} onClick={snooze} className="-ml-1 text-white/70 hover:bg-white/10 hover:text-white" />
         </aside>
       )}
-      <Modal open={guide !== null} onClose={() => { setGuide(null); snooze(); }} title="হোম স্ক্রিনে যোগ করুন">
+      <Modal open={guide !== null} onClose={() => { setGuide(null); snooze(); }} title={t`Add to home screen`}>
         <ol className="space-y-4 py-2">
           {(guide === 'apple'
             ? [
-                { icon: Share, text: 'Safari-র নিচের বারে Share বোতামে চাপ দিন।' },
-                { icon: SquarePlus, text: 'তালিকা থেকে "Add to Home Screen" বাছাই করুন।' },
+                { icon: Share, text: t`Tap the Share button in Safari's bottom bar.` },
+                { icon: SquarePlus, text: t`Choose "Add to Home Screen" from the list.` },
               ]
             : [
-                { icon: EllipsisVertical, text: 'ব্রাউজারের মেনু খুলুন।' },
-                { icon: SquarePlus, text: '"Install app" অথবা "Add to Home screen" বাছাই করুন।' },
+                { icon: EllipsisVertical, text: t`Open the browser menu.` },
+                { icon: SquarePlus, text: t`Choose "Install app" or "Add to Home screen".` },
               ]
           ).map(({ icon: Icon, text }, index) => (
             <li key={text} className="flex items-center gap-4">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-700">
                 <Icon className="size-5" aria-hidden />
               </span>
-              <span className="text-ink">{(index + 1).toLocaleString('bn-BD')}. {text}</span>
+              <span className="text-ink">{num(index + 1)}. {text}</span>
             </li>
           ))}
         </ol>

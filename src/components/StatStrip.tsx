@@ -1,18 +1,19 @@
 'use client';
 
 import { Count } from '@/components/ui';
-import { bn, money } from '@/lib/format';
+import { num, money } from '@/lib/format';
 import type { MonthStats } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
 
 /** The month at a glance, as one ruled strip. */
 export function StatStrip({ stats }: { stats: MonthStats }) {
   const items = [
-    { label: 'মিল রেট', value: stats.mealRate, format: (v: number) => money(v, 2) },
-    { label: 'মোট মিল', value: stats.totalMeals, format: (v: number) => bn(v, 1) },
-    { label: 'মোট জমা', value: stats.totalDeposit, format: (v: number) => money(v) },
-    { label: 'মোট খরচ', value: stats.totalExpense, format: (v: number) => money(v) },
-    { label: 'হাতে আছে', value: stats.balance, format: (v: number) => money(v), danger: stats.balance < 0 },
+    { label: t`Meal rate`, value: stats.mealRate, format: (v: number) => money(v, 2) },
+    { label: t`Total meals`, value: stats.totalMeals, format: (v: number) => num(v, 1) },
+    { label: t`Total deposit`, value: stats.totalDeposit, format: (v: number) => money(v) },
+    { label: t`Total cost`, value: stats.totalExpense, format: (v: number) => money(v) },
+    { label: t`In hand`, value: stats.balance, format: (v: number) => money(v), danger: stats.balance < 0 },
   ];
   return (
     <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-b-card bg-line sm:grid-cols-5">

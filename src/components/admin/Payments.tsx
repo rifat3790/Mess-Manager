@@ -1,0 +1,123 @@
+'use client';
+
+import { type FormEvent, useState } from 'react';
+import { Check, Download, MessageSquareText, ReceiptText, X } from 'lucide-react';
+import { approveSubscription, rejectSubscription } from '@/app/actions/subscriptionActions';
+import { SupportThread } from '@/components/SupportThread';
+import {
+  Badge, Button, Card, Empty, Field, IconButton, LoadError, Modal, PageHeader, PageSkeleton, SearchInput, Segments, Select, Textarea,
+} from '@/components/ui';
+import { downloadCsv } from '@/lib/csv';
+import { useAct, useData } from '@/lib/data';
+import { dayKey, formatAgo } from '@/lib/dates';
+import { money, num } from '@/lib/format';
+import { t, translate } from '@/lib/i18n';
+import type { SubscriptionRequest } from '@/lib/types';
+import { has, Kpis, monthsText } from './shared';
+
+type Status = SubscriptionRequest['status'];
+const STATUS = {
+  Pending: { tone: 'gold', get label() { return t`To check`; } },
+  Approved: { tone: 'brand', get label() { return t`Approved`; } },
+  Rejected: { tone: 'danger', get label() { return t`Rejected`; } },
+} as const;
+const reasons = () => [t`No payment was found with this TrxID.`, t`The amount does not match.`, t`The sender number does not match.`];
+
+export default function Payments() {
+  const { data, error, mutate } = useData('admin', 20_000);
+  const { data: settings } = useData('adminSettings');
+  const [chosen, setChosen] = useState<Status | 'all' | null>(null);
+  const [search, setSearch] = useState('');
+  const [months, setMonths] = useState<Record<string, number>>({});
+  const [thread, setThread] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<{ request: SubscriptionRequest; reason: string } | null>(null);
+  const { act, busy } = useAct();
+  if (!data) return error ? <LoadError message={error.message} onRetry={() => mutate()} /> : <PageSkeleton />;
+
+  const { requests } = data;
+  const of = (status: Status) => requests.filter((request) => request.status === status);
+  const total = (rows: SubscriptionRequest[]) => rows.reduce((sum, row) => sum + row.amount, 0);
+  const filter = chosen ?? (of('Pending').length ? 'Pending' : 'all');
+  const shown = requests.filter(
+    (request) => (filter === 'all' || request.status === filter) && has(search, request.messId?.name, request.userId?.name, request.trxId, request.senderPhone),
+  );
+  const open = requests.find((request) => request._id === thread);
+  // The same TrxID on another request is a warning sign.
+  const repeated = (request: SubscriptionRequest) => requests.some((other) => other._id !== request._id && other.status !== 'Rejected' && other.trxId.toLowerCase() === request.trxId.toLowerCase());
+
+  const reject = async (event: FormEvent) => {
+    event.preventDefault();
+    if (rejecting && (await act('reject', () => rejectSubscription(rejecting.request._id, rejecting.reason), t`Payment rejected`))) setRejecting(null);
+  };
+  const save = () =>
+    downloadCsv(`payments-${dayKey()}`, [
+      [t`Date`, t`Mess`, t`User`, t`Amount`, t`Months`, t`Method`, 'TrxID', t`Sender number`, t`Status`],
+      ...shown.map((row) => [dayKey(row.createdAt), row.messId?.name ?? '', row.userId?.name ?? '', row.amount, row.months, row.paymentMethod, row.trxId, row.senderPhone, STATUS[row.status].label]),
+    ]);
+
+  return (
+    <>
+      <PageHeader title={t`Payments`} hint={t`Match the TrxID before you approve`}>
+        <Button variant="secondary" icon={Download} onClick={save} disabled={!shown.length}>{t`Excel file`}</Button>
+      </PageHeader>
+      <Kpis
+        className="mb-4 sm:grid-cols-3"
+        items={(['Pending', 'Approved', 'Rejected'] as const).map((status) => ({ label: STATUS[status].label, value: total(of(status)), format: money, note: t`${num(of(status).length)} payments` }))}
+      />
+      <Card order={3}>
+        <div className="flex flex-wrap items-center gap-3 border-b border-line p-4 sm:px-5">
+          <SearchInput placeholder={t`Mess, person or TrxID`} value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-0 flex-1 basis-60" />
+          <Segments
+            label={t`Status`} value={filter} onChange={setChosen}
+            options={[...(['Pending', 'Approved', 'Rejected'] as const).map((status) => ({ value: status, label: STATUS[status].label })), { value: 'all', label: t`All` }]}
+          />
+        </div>
+        {shown.length === 0 && <Empty icon={ReceiptText} title={filter === 'Pending' ? t`All payments are checked` : t`Nothing matches`} />}
+        <ul className="divide-y divide-line">
+          {shown.map((request) => {
+            const length = months[request._id] ?? request.months;
+            return (
+              <li key={request._id} className="grid gap-3 px-4 py-4 *:min-w-0 sm:px-5 lg:grid-cols-[1fr_1.2fr_auto] lg:items-center">
+                <div>
+                  <p className="flex flex-wrap items-center gap-2"><span className="font-semibold text-ink">{request.messId?.name ?? t`Deleted mess`}</span><Badge tone={STATUS[request.status].tone}>{STATUS[request.status].label}</Badge></p>
+                  <p className="truncate text-sm text-muted">{request.userId?.name ?? t`Former user`}, {formatAgo(request.createdAt)}</p>
+                </div>
+                <div>
+                  <p><b className="font-semibold text-ink">{money(request.amount)}</b>, {monthsText(request.months)}, {request.paymentMethod}</p>
+                  <p className="text-[15px] break-all">TrxID <b className="font-semibold text-ink select-all">{request.trxId}</b>, {request.senderPhone}</p>
+                  {request.status === 'Pending' && repeated(request) && <p className="text-sm font-medium text-danger-700">{t`This TrxID was used in another payment`}</p>}
+                  {request.adminNote && <p className="text-sm text-danger-700">{translate(request.adminNote)}</p>}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <IconButton icon={MessageSquareText} label={t`Messages`} onClick={() => setThread(request._id)} className={request.messages.length ? 'text-brand-700' : undefined} />
+                  {request.status === 'Pending' && (
+                    <>
+                      <Button size="sm" variant="dangerGhost" icon={X} onClick={() => setRejecting({ request, reason: reasons()[0] })}>{t`Reject`}</Button>
+                      <Select aria-label={t`Months to give`} className="w-32 [&_select]:h-9" value={length} onChange={(event) => setMonths({ ...months, [request._id]: Number(event.target.value) })}>
+                        {[...new Set([request.months, ...(settings?.plans ?? []).map((plan) => plan.months)])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{monthsText(value)}</option>)}
+                      </Select>
+                      <Button size="sm" icon={Check} busy={busy === request._id} onClick={() => act(request._id, () => approveSubscription(request._id, length), t`Payment approved`)}>{t`Approve`}</Button>
+                    </>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+      <Modal open={!!open} onClose={() => setThread(null)} title={open?.messId?.name ?? t`Messages`}>{open && <SupportThread request={open} asAdmin />}</Modal>
+      <Modal open={!!rejecting} onClose={() => setRejecting(null)} title={t`Reject this payment?`}>
+        {rejecting && (
+          <form onSubmit={reject} className="grid gap-4">
+            <p>{rejecting.request.messId?.name}, {money(rejecting.request.amount)}, TrxID {rejecting.request.trxId}</p>
+            <Field label={t`Reason`} hint={t`The mess will see this.`}><Textarea required maxLength={300} value={rejecting.reason} onChange={(event) => setRejecting({ ...rejecting, reason: event.target.value })} /></Field>
+            <div className="-mt-2 flex flex-wrap gap-2">
+              {reasons().map((reason) => <Button key={reason} size="sm" variant="secondary" className="h-auto py-1.5 text-left whitespace-normal" onClick={() => setRejecting({ ...rejecting, reason })}>{reason}</Button>)}
+            </div>
+            <Button type="submit" variant="danger" busy={busy === 'reject'}>{t`Reject payment`}</Button>
+          </form>
+        )}
+      </Modal>
+    </>
+  );
+}

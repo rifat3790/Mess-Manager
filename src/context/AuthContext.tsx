@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { clearCache, useData } from '@/lib/data';
 import { loadAuth } from '@/lib/firebase';
+import { disablePush } from '@/lib/push';
 import { clearSession, SignedOutError, syncSession } from '@/lib/session';
 import type { Me } from '@/lib/types';
 
@@ -61,6 +62,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     const { auth, sdk } = await loadAuth();
+    // The next person on this device must not get these notifications.
+    await Promise.race([disablePush().catch(() => {}), new Promise((done) => setTimeout(done, 2000))]);
     await clearSession();
     clearCache();
     await sdk.signOut(auth);

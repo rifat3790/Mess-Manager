@@ -1,18 +1,19 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { ROLE_LABEL, bn, money, signedMoney } from '@/lib/format';
+import { ROLE_LABEL, num, money, signedMoney } from '@/lib/format';
 import type { MemberStat } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Avatar } from '@/components/ui';
+import { t } from '@/lib/i18n';
 
 const COLUMNS: { label: string; value: (member: MemberStat) => string }[] = [
-  { label: 'মিল', value: (m) => bn(m.totalMeal, 1) },
-  { label: 'মিল খরচ', value: (m) => money(m.mealCost) },
-  { label: 'যৌথ', value: (m) => money(m.jointCost) },
-  { label: 'ব্যক্তিগত', value: (m) => money(m.singleCost) },
-  { label: 'মোট খরচ', value: (m) => money(m.totalCost) },
-  { label: 'জমা', value: (m) => money(m.deposit) },
+  { get label() { return t`Meals`; }, value: (m) => num(m.totalMeal, 1) },
+  { get label() { return t`Meal cost`; }, value: (m) => money(m.mealCost) },
+  { get label() { return t`Shared`; }, value: (m) => money(m.jointCost) },
+  { get label() { return t`Personal`; }, value: (m) => money(m.singleCost) },
+  { get label() { return t`Total cost`; }, value: (m) => money(m.totalCost) },
+  { get label() { return t`Deposits`; }, value: (m) => money(m.deposit) },
 ];
 
 /** Everyone's month. A table on wide screens and in print, a list on phones. */
@@ -27,7 +28,7 @@ export function AccountsTable({ members, highlight }: { members: MemberStat[]; h
                 <Avatar name={member.name} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium text-ink">{member.name}</span>
-                  <span className="block text-sm text-muted">মিল {bn(member.totalMeal, 1)}, খরচ {money(member.totalCost)}</span>
+                  <span className="block text-sm text-muted">{t`${num(member.totalMeal, 1)} meals`}, {t`Cost ${money(member.totalCost)}`}</span>
                 </span>
                 <Balance value={member.balance} className="text-lg" />
               </summary>
@@ -47,9 +48,9 @@ export function AccountsTable({ members, highlight }: { members: MemberStat[]; h
         <table className="w-full text-right whitespace-nowrap">
           <thead>
             <tr className="border-y border-line bg-sunken text-sm text-muted">
-              <Th className="pl-5 text-left">সদস্য</Th>
+              <Th className="pl-5 text-left">{t`Member`}</Th>
               {COLUMNS.map((column) => <Th key={column.label}>{column.label}</Th>)}
-              <Th className="pr-5">ব্যালেন্স</Th>
+              <Th className="pr-5">{t`Balance`}</Th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">

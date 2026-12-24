@@ -11,14 +11,14 @@ import { id, number, oneOf, run, text } from '@/server/run';
 import { AppError, type MessActor, requireMess, requirePermission } from '@/server/session';
 
 function dates(from: unknown, to: unknown) {
-  if (!isDayKey(from) || !isDayKey(to)) throw new AppError('সঠিক তারিখ দিন।');
-  if (from > to) throw new AppError('শুরুর তারিখ শেষের তারিখের পরে হতে পারে না।');
+  if (!isDayKey(from) || !isDayKey(to)) throw new AppError('Choose a valid date.');
+  if (from > to) throw new AppError('The start date cannot be after the end date.');
   return { fromDate: dayStart(from), toDate: dayStart(to) };
 }
 
 async function currentMonth(actor: MessActor) {
   const month = await activeMonth(actor.mess.id);
-  if (!month) throw new AppError('কোনো চলমান মাস নেই।');
+  if (!month) throw new AppError('There is no active month.');
   return month;
 }
 
@@ -30,10 +30,10 @@ export async function requestBazaar(from: string, to: string) {
     const range = dates(from, to);
     const month = await currentMonth(actor);
     if (await BazaarSchedule.exists({ monthId: month._id, userId: actor.id, status: 'Pending' })) {
-      throw new AppError('আপনার একটি অনুরোধ আগে থেকেই অপেক্ষায় আছে।');
+      throw new AppError('You already have a request waiting.');
     }
     await BazaarSchedule.create({ monthId: month._id, userId: actor.id, ...range, status: 'Pending' });
-    await notify('বাজারের তারিখের অনুরোধ', `${actor.name} বাজারের তারিখ চেয়েছেন।`, { messId: actor.mess.id });
+    await notify('Bazaar date request', `${actor.name} asked for a bazaar date.`, { messId: actor.mess.id });
   });
 }
 
@@ -45,9 +45,9 @@ export async function assignBazaar(userId: string, from: string, to: string) {
       currentMonth(actor),
       User.exists({ _id: id(userId), messId: actor.mess.id, role: { $ne: 'Pending' } }),
     ]);
-    if (!member) throw new AppError('সদস্যটি এই মেসে নেই।');
+    if (!member) throw new AppError('This person is not in the mess.');
     await BazaarSchedule.create({ monthId: month._id, userId, ...range, status: 'Approved' });
-    await notify('বাজারের দায়িত্ব', `${formatDay(range.fromDate)} থেকে ${formatDay(range.toDate)} আপনার বাজারের দায়িত্ব।`, {
+    await notify('Bazaar duty', `Your bazaar duty is from ${formatDay(range.fromDate)} to ${formatDay(range.toDate)}.`, {
       userId,
       messId: actor.mess.id,
     });
@@ -62,8 +62,8 @@ export async function setBazaarStatus(scheduleId: string, status: 'Approved' | '
       { _id: id(scheduleId), monthId: { $in: await ownMonths(actor) } },
       { status: next },
     );
-    if (!schedule) throw new AppError('তারিখটি পাওয়া যায়নি।');
-    await notify('বাজারের দায়িত্ব', `আপনার বাজারের তারিখ ${next === 'Approved' ? 'মঞ্জুর' : 'সম্পন্ন'} হয়েছে।`, {
+    if (!schedule) throw new AppError('This date could not be found.');
+    await notify('Bazaar duty', `Your bazaar date is ${next === 'Approved' ? 'approved' : 'Completed'}.`, {
       userId: String(schedule.userId),
       messId: actor.mess.id,
     });
@@ -81,18 +81,18 @@ export async function deleteBazaar(scheduleId: string) {
 export async function generateBazaar(turnDays: number) {
   return run(async (actor) => {
     requirePermission(actor, 'canManageBazaar');
-    const length = Math.round(number(turnDays, 'দিনের সংখ্যা', 1, 10));
+    const length = Math.round(number(turnDays, 'Number of days', 1, 10));
     const [month, members] = await Promise.all([
       currentMonth(actor),
       User.find({ messId: actor.mess.id, role: { $in: ['Member', 'Manager'] } }).select('_id').sort({ name: 1 }).lean(),
     ]);
-    if (!members.length) throw new AppError('কোনো সদস্য নেই।');
+    if (!members.length) throw new AppError('There are no members.');
 
     const monthStart = dayKey(month.startDate);
     const monthEnd = addDays(monthStart, 29);
     const today = dayKey();
     const first = today > monthStart ? today : monthStart;
-    if (first > monthEnd) throw new AppError('এই মাসের ৩০ দিন শেষ। নতুন মাস শুরু করুন।');
+    if (first > monthEnd) throw new AppError('The 30 days of this month are over. Start a new month.');
 
     const turns: object[] = [];
     for (let from = first; from <= monthEnd; from = addDays(from, length)) {
@@ -104,14 +104,16 @@ export async function generateBazaar(turnDays: number) {
     }
     await BazaarSchedule.deleteMany({ monthId: month._id, status: { $ne: 'Completed' }, fromDate: { $gte: dayStart(first) } });
     await BazaarSchedule.insertMany(turns);
-    await notify('বাজারের তালিকা তৈরি', 'বাকি মাসের বাজারের দায়িত্ব সবার মধ্যে ভাগ করা হয়েছে।', { messId: actor.mess.id });
+    await notify('Bazaar list ready', 'Bazaar duty for the rest of the month has been shared between everyone.', { messId: actor.mess.id });
   });
 }
 
 export async function addChecklistItem(item: string) {
   return run(async (actor) => {
     requirePermission(actor, 'canManageBazaar');
-    await BazaarChecklist.create({ item: text(item, 'জিনিসের নাম', 80), messId: actor.mess.id });
+    const name = text(item, 'Item name', 80);
+    await BazaarChecklist.create({ item: name, messId: actor.mess.id });
+    await notify('Shopping list', `${actor.name} added "${name}".`, { messId: actor.mess.id });
   });
 }
 

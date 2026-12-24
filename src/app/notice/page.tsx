@@ -9,7 +9,8 @@ import {
 import { useMe } from '@/context/AuthContext';
 import { useAct, useData } from '@/lib/data';
 import { formatDate } from '@/lib/dates';
-import { bn, can } from '@/lib/format';
+import { num, can } from '@/lib/format';
+import { t } from '@/lib/i18n';
 
 export default function NoticePage() {
   const me = useMe();
@@ -26,16 +27,16 @@ export default function NoticePage() {
   const shown = data.filter((notice) => `${notice.title} ${notice.content}`.toLowerCase().includes(term));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (draft && (await act('save', () => saveNotice(draft.title, draft.content, draft.id), draft.id ? 'নোটিশ বদলানো হয়েছে' : 'নোটিশ দেওয়া হয়েছে'))) setDraft(null);
+    if (draft && (await act('save', () => saveNotice(draft.title, draft.content, draft.id), draft.id ? t`Notice changed` : t`Notice posted`))) setDraft(null);
   };
 
   return (
     <>
-      <PageHeader title="নোটিশ বোর্ড" hint="মেসের সব ঘোষণা">
-        {manage && <Button icon={Plus} onClick={() => setDraft({ title: '', content: '' })}>নোটিশ দিন</Button>}
+      <PageHeader title={t`Notice board`} hint={t`Announcements for everyone in the mess`}>
+        {manage && <Button icon={Plus} onClick={() => setDraft({ title: '', content: '' })}>{t`Post a notice`}</Button>}
       </PageHeader>
-      {data.length > 4 && <SearchInput placeholder="নোটিশ খুঁজুন" value={search} onChange={(event) => setSearch(event.target.value)} className="mb-4 sm:max-w-sm" />}
-      {shown.length === 0 && <Card><Empty icon={Megaphone} title={term ? 'কিছু মেলেনি' : 'এখনো কোনো নোটিশ নেই'} /></Card>}
+      {data.length > 4 && <SearchInput placeholder={t`Search notices`} value={search} onChange={(event) => setSearch(event.target.value)} className="mb-4 sm:max-w-sm" />}
+      {shown.length === 0 && <Card><Empty icon={Megaphone} title={term ? t`Nothing matches` : t`No notices yet`} /></Card>}
       <div className="space-y-4">
         {shown.map((notice, index) => {
           const read = notice.acknowledgedBy.some((person) => person._id === me._id);
@@ -45,16 +46,16 @@ export default function NoticePage() {
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <h2 className="text-lg break-words">{notice.title}</h2>
-                    <p className="text-sm text-muted">{notice.createdBy?.name ?? 'ম্যানেজার'}, {formatDate(notice.createdAt)}</p>
+                    <p className="text-sm text-muted">{notice.createdBy?.name ?? t`Manager`}, {formatDate(notice.createdAt)}</p>
                   </div>
                   {manage && (
                     <div className="-mt-1.5 -mr-2 flex">
-                      <IconButton icon={PencilLine} label="বদলান" onClick={() => setDraft({ id: notice._id, title: notice.title, content: notice.content })} />
+                      <IconButton icon={PencilLine} label={t`Edit`} onClick={() => setDraft({ id: notice._id, title: notice.title, content: notice.content })} />
                       <IconButton
-                        icon={Trash2} label="মুছুন" danger
+                        icon={Trash2} label={t`Delete`} danger
                         onClick={() => setConfirm({
-                          title: 'নোটিশটি মুছবেন?', message: `"${notice.title}" সবার কাছ থেকে মুছে যাবে।`, action: 'মুছে ফেলুন',
-                          run: () => act('delete', () => deleteNotice(notice._id), 'নোটিশ মুছে গেছে'),
+                          title: t`Delete this notice?`, message: t`"${notice.title}" will be deleted for everyone.`, action: t`Delete it`,
+                          run: () => act('delete', () => deleteNotice(notice._id), t`Notice deleted`),
                         })}
                       />
                     </div>
@@ -64,25 +65,25 @@ export default function NoticePage() {
               </article>
               <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-2.5 sm:px-5">
                 <details className="min-w-0 flex-1 text-[15px]">
-                  <summary className="cursor-pointer text-muted">{bn(notice.acknowledgedBy.length)} জন পড়েছেন</summary>
-                  <p className="pt-1">{notice.acknowledgedBy.map((person) => person.name).join(', ') || 'এখনো কেউ না'}</p>
+                  <summary className="cursor-pointer text-muted">{t`Read by ${num(notice.acknowledgedBy.length)} people`}</summary>
+                  <p className="pt-1">{notice.acknowledgedBy.map((person) => person.name).join(', ') || t`Nobody yet`}</p>
                 </details>
                 {read ? (
-                  <span className="flex h-9 items-center gap-1.5 text-[15px] font-medium text-brand-700"><CheckCheck className="size-4" aria-hidden /> আপনি পড়েছেন</span>
+                  <span className="flex h-9 items-center gap-1.5 text-[15px] font-medium text-brand-700"><CheckCheck className="size-4" aria-hidden />{' '}{t`You have read this`}</span>
                 ) : (
-                  <Button size="sm" variant="secondary" icon={Check} busy={busy === notice._id} onClick={() => act(notice._id, () => acknowledgeNotice(notice._id))}>পড়েছি</Button>
+                  <Button size="sm" variant="secondary" icon={Check} busy={busy === notice._id} onClick={() => act(notice._id, () => acknowledgeNotice(notice._id))}>{t`Mark as read`}</Button>
                 )}
               </footer>
             </Card>
           );
         })}
       </div>
-      <Modal open={!!draft} onClose={() => setDraft(null)} title={draft?.id ? 'নোটিশ বদলান' : 'নতুন নোটিশ'}>
+      <Modal open={!!draft} onClose={() => setDraft(null)} title={draft?.id ? t`Edit notice` : t`New notice`}>
         {draft && (
           <form onSubmit={submit} className="grid gap-4">
-            <Field label="শিরোনাম"><Input required maxLength={120} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="যেমন: গ্যাস বিল" /></Field>
-            <Field label="বিবরণ"><Textarea required maxLength={3000} rows={6} value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} /></Field>
-            <Button type="submit" busy={busy === 'save'}>{draft.id ? 'সেভ করুন' : 'নোটিশ দিন'}</Button>
+            <Field label={t`Title`}><Input required maxLength={120} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={t`For example: Gas bill`} /></Field>
+            <Field label={t`Description`}><Textarea required maxLength={3000} rows={6} value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} /></Field>
+            <Button type="submit" busy={busy === 'save'}>{draft.id ? t`Save` : t`Post a notice`}</Button>
           </form>
         )}
       </Modal>

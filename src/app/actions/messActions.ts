@@ -15,8 +15,10 @@ import Mess from '@/models/Mess';
 import Month from '@/models/Month';
 import Notice from '@/models/Notice';
 import Notification from '@/models/Notification';
+import Poll from '@/models/Poll';
 import User from '@/models/User';
 import { notify, notifySuperAdmins } from '@/server/notify';
+import { getPlatform } from '@/server/platform';
 import { id, run, text } from '@/server/run';
 import { type Actor, AppError, requireManager } from '@/server/session';
 
@@ -25,8 +27,8 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const TABS: TabKey[] = ['addMeal', 'addExpense', 'addDeposit', 'history', 'ledger'];
 
 function requireNoMess(actor: Actor) {
-  if (actor.isSuperAdmin) throw new AppError('সুপার অ্যাডমিন কোনো মেসে যোগ দিতে পারেন না।');
-  if (actor.mess) throw new AppError('আপনি আগে থেকেই একটি মেসের সাথে যুক্ত।');
+  if (actor.isSuperAdmin) throw new AppError('A super admin cannot join a mess.');
+  if (actor.mess) throw new AppError('You already belong to a mess.');
 }
 
 async function newCode() {
@@ -36,25 +38,33 @@ async function newCode() {
   }
 }
 
+/** New messes can start with free days, set in the admin panel. */
+async function trial() {
+  const { trialDays } = await getPlatform();
+  return trialDays > 0
+    ? { subscriptionStatus: 'Active' as const, subscriptionExpiresAt: new Date(Date.now() + trialDays * 86_400_000) }
+    : {};
+}
+
 export async function createMess(name: string) {
   return run(async (actor) => {
     requireNoMess(actor);
-    const mess = await Mess.create({ name: text(name, 'মেসের নাম', 60), code: await newCode(), creatorId: actor.id });
+    const mess = await Mess.create({ name: text(name, 'Mess name', 60), code: await newCode(), creatorId: actor.id, ...(await trial()) });
     await User.updateOne({ _id: actor.id }, { messId: mess._id, role: 'Manager' });
-    await notifySuperAdmins('নতুন মেস', `${actor.name} "${mess.name}" নামে একটি মেস খুলেছেন।`);
+    await notifySuperAdmins('New mess', `${actor.name} opened a mess named "${mess.name}".`);
   });
 }
 
 export async function joinMess(code: string) {
   return run(async (actor) => {
     requireNoMess(actor);
-    const mess = await Mess.findOne({ code: text(code, 'মেস কোড', 6).toUpperCase() }).lean();
-    if (!mess) throw new AppError('এই কোডে কোনো মেস পাওয়া যায়নি।');
+    const mess = await Mess.findOne({ code: text(code, 'Mess code', 6).toUpperCase() }).lean();
+    if (!mess) throw new AppError('No mess has this code.');
     await User.updateOne({ _id: actor.id }, { messId: mess._id, role: 'Pending' });
     const managers = await User.find({ messId: mess._id, role: 'Manager' }).select('_id').lean();
     await Promise.all(
       managers.map((manager) =>
-        notify('যোগ দেওয়ার অনুরোধ', `${actor.name} মেসে যোগ দিতে চান। সদস্য তালিকা থেকে মঞ্জুর করুন।`, {
+        notify('Request to join', `${actor.name} wants to join the mess. Approve them from the member list.`, {
           userId: String(manager._id),
           messId: String(mess._id),
         }),
@@ -66,16 +76,20 @@ export async function joinMess(code: string) {
 /** Withdraws a join request that has not been approved yet, for example after a wrong code. */
 export async function cancelJoin() {
   return run(async (actor) => {
-    if (actor.role !== 'Pending' || !actor.mess) throw new AppError('কোনো অপেক্ষমাণ অনুরোধ নেই।');
+    if (actor.role !== 'Pending' || !actor.mess) throw new AppError('There is no request waiting.');
     await User.updateOne({ _id: actor.id, role: 'Pending' }, { $unset: { messId: '' } });
   });
 }
 
-export async function updateMess(changes: { name?: string; visibleTabs?: Partial<VisibleTabs> }) {
+export async function updateMess(changes: { name?: string; mealCutoff?: string; visibleTabs?: Partial<VisibleTabs> }) {
   return run(async (actor) => {
     requireManager(actor);
     const set: Record<string, unknown> = {};
-    if (changes?.name !== undefined) set.name = text(changes.name, 'মেসের নাম', 60);
+    if (changes?.name !== undefined) set.name = text(changes.name, 'Mess name', 60);
+    if (changes?.mealCutoff !== undefined) {
+      if (!/^$|^([01]\d|2[0-3]):[0-5]\d$/.test(changes.mealCutoff)) throw new AppError('Choose a valid time.');
+      set.mealCutoff = changes.mealCutoff;
+    }
     for (const tab of TABS) {
       const value = changes?.visibleTabs?.[tab];
       if (typeof value === 'boolean') set[`visibleTabs.${tab}`] = value;
@@ -87,7 +101,7 @@ export async function updateMess(changes: { name?: string; visibleTabs?: Partial
 export async function deleteMess(confirmation: string) {
   return run(async (actor) => {
     requireManager(actor);
-    if (confirmation !== actor.mess.name) throw new AppError('মেসের নাম মেলেনি।');
+    if (confirmation !== actor.mess.name) throw new AppError('The mess name does not match.');
     const messId = id(actor.mess.id);
     const monthId = { $in: await Month.find({ messId }).distinct('_id') };
     await Promise.all([
@@ -102,6 +116,7 @@ export async function deleteMess(confirmation: string) {
       Menu.deleteMany({ messId }),
       Notice.deleteMany({ messId }),
       Notification.deleteMany({ messId }),
+      Poll.deleteMany({ messId }),
     ]);
     await Month.deleteMany({ messId });
     await User.updateMany({ messId, role: { $ne: 'Super Admin' } }, { $unset: { messId: '', permissions: '' }, $set: { role: 'Pending' } });

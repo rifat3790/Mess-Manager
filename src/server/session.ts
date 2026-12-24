@@ -4,7 +4,8 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import connectToDatabase from '@/lib/mongoose';
 import User from '@/models/User';
 import Mess from '@/models/Mess';
-import type { Permission, Permissions, Role } from '@/lib/types';
+import type { Language } from '@/lib/i18n';
+import type { Permission, Permissions, Role, Theme } from '@/lib/types';
 import { PERMISSIONS } from '@/lib/types';
 
 export const SESSION_COOKIE = 'mess_session';
@@ -38,7 +39,7 @@ export async function verifyIdToken(token: string): Promise<TokenIdentity> {
     issuer: `https://securetoken.google.com/${projectId}`,
     audience: projectId,
   });
-  if (!payload.sub || typeof payload.email !== 'string') throw new AppError('লগইন তথ্য অসম্পূর্ণ।', 401);
+  if (!payload.sub || typeof payload.email !== 'string') throw new AppError('The login details are incomplete.', 401);
   return {
     uid: payload.sub,
     email: payload.email.toLowerCase(),
@@ -59,6 +60,8 @@ export interface Actor {
   isSuperAdmin: boolean;
   isManager: boolean;
   lastGroupChatRead: Date;
+  language?: Language;
+  theme?: Theme;
   mess: {
     id: string;
     name: string;
@@ -66,6 +69,9 @@ export interface Actor {
     suspended: boolean;
     subscribed: boolean;
     visibleTabs: Record<string, boolean>;
+    mealCutoff: string;
+    rev: number;
+    chatRev: number;
   } | null;
 }
 
@@ -80,18 +86,20 @@ export const toPermissions = (value?: Partial<Permissions> | null) =>
 /** The signed-in user, read from the verified cookie. Never trust an id sent by the browser. */
 export async function getActor(): Promise<Actor> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token) throw new AppError('আবার লগইন করুন।', 401);
+  if (!token) throw new AppError('Log in again.', 401);
 
   let identity: TokenIdentity;
   try {
     identity = await verifyIdToken(token);
   } catch {
-    throw new AppError('সেশনের মেয়াদ শেষ। আবার লগইন করুন।', 401);
+    throw new AppError('Your session has ended. Log in again.', 401);
   }
 
   await connectToDatabase();
   const user = await User.findOne({ firebaseUid: identity.uid }).populate({ path: 'messId', model: Mess }).lean();
-  if (!user) throw new AppError('অ্যাকাউন্ট পাওয়া যায়নি।', 401);
+  if (!user) throw new AppError('Account not found.', 401);
+
+  if (user.blocked) throw new AppError('This account has been blocked. Contact support.', 403);
 
   const mess = user.messId;
   return {
@@ -104,6 +112,8 @@ export async function getActor(): Promise<Actor> {
     isSuperAdmin: user.role === 'Super Admin',
     isManager: user.role === 'Manager',
     lastGroupChatRead: user.lastGroupChatRead ?? new Date(0),
+    language: user.language,
+    theme: user.theme,
     mess: mess && {
       id: String(mess._id),
       name: mess.name,
@@ -111,6 +121,9 @@ export async function getActor(): Promise<Actor> {
       suspended: mess.status === 'Suspended',
       subscribed: isSubscribed(mess),
       visibleTabs: mess.visibleTabs ?? {},
+      mealCutoff: mess.mealCutoff ?? '',
+      rev: mess.rev ?? 0,
+      chatRev: mess.chatRev ?? 0,
     },
   };
 }
@@ -119,29 +132,29 @@ export type MessActor = Actor & { mess: NonNullable<Actor['mess']> };
 
 /** An approved member of a mess that is not suspended. */
 export function requireMess(actor: Actor): asserts actor is MessActor {
-  if (!actor.mess || actor.role === 'Pending') throw new AppError('আপনি এখনো কোনো মেসের সদস্য নন।', 403);
-  if (actor.mess.suspended && !actor.isSuperAdmin) throw new AppError('আপনার মেসটি স্থগিত আছে।', 403);
+  if (!actor.mess || actor.role === 'Pending') throw new AppError('You are not a member of a mess yet.', 403);
+  if (actor.mess.suspended && !actor.isSuperAdmin) throw new AppError('Your mess is suspended.', 403);
 }
 
 export function requireManager(actor: Actor): asserts actor is MessActor {
   requireMess(actor);
-  if (!actor.isManager && !actor.isSuperAdmin) throw new AppError('শুধু ম্যানেজার এটি করতে পারবেন।', 403);
+  if (!actor.isManager && !actor.isSuperAdmin) throw new AppError('Only the manager can do this.', 403);
 }
 
 export function requirePermission(actor: Actor, permission: Permission): asserts actor is MessActor {
   requireMess(actor);
   if (!actor.isManager && !actor.isSuperAdmin && !actor.permissions[permission]) {
-    throw new AppError('এই কাজের অনুমতি আপনার নেই।', 403);
+    throw new AppError('You do not have permission to do this.', 403);
   }
 }
 
 export function requireSuperAdmin(actor: Actor) {
-  if (!actor.isSuperAdmin) throw new AppError('শুধু সুপার অ্যাডমিন এটি করতে পারবেন।', 403);
+  if (!actor.isSuperAdmin) throw new AppError('Only a super admin can do this.', 403);
 }
 
 /** Accounts stay readable without a subscription, but cannot be changed. */
 export function requireSubscription(actor: MessActor) {
   if (!actor.mess.subscribed && !actor.isSuperAdmin) {
-    throw new AppError('মেসের সাবস্ক্রিপশন সচল নেই। হিসাব যোগ বা বদল করতে রিনিউ করুন।', 402);
+    throw new AppError('This mess has no active subscription. Renew it to add or change entries.', 402);
   }
 }

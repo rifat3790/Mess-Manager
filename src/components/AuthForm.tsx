@@ -4,31 +4,33 @@ import { type FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button, Card, Field, IconButton, Input } from '@/components/ui';
+import { LanguageToggle, ThemeToggle } from '@/components/shell/Toggles';
 import { Logo } from '@/components/shell/Logo';
 import { useAuth } from '@/context/AuthContext';
 import { loadAuth } from '@/lib/firebase';
 import { setSignupName } from '@/lib/session';
+import { t } from '@/lib/i18n';
 
 type Mode = 'login' | 'register' | 'forgot';
 
 const ERRORS: Record<string, string> = {
-  'auth/invalid-credential': 'ইমেইল অথবা পাসওয়ার্ড ভুল।',
-  'auth/wrong-password': 'ইমেইল অথবা পাসওয়ার্ড ভুল।',
-  'auth/user-not-found': 'ইমেইল অথবা পাসওয়ার্ড ভুল।',
-  'auth/invalid-email': 'ইমেইল ঠিকানাটি সঠিক নয়।',
-  'auth/email-already-in-use': 'এই ইমেইলে আগে থেকেই অ্যাকাউন্ট আছে। লগইন করুন।',
-  'auth/weak-password': 'পাসওয়ার্ড অন্তত ৬ অক্ষরের দিন।',
-  'auth/too-many-requests': 'অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।',
-  'auth/network-request-failed': 'ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
-  'auth/popup-blocked': 'ব্রাউজার Google-এর উইন্ডো আটকে দিয়েছে। পপআপ চালু করুন।',
-  'auth/user-disabled': 'এই অ্যাকাউন্টটি বন্ধ আছে।',
+  get 'auth/invalid-credential'() { return t`Wrong email or password.`; },
+  get 'auth/wrong-password'() { return t`Wrong email or password.`; },
+  get 'auth/user-not-found'() { return t`Wrong email or password.`; },
+  get 'auth/invalid-email'() { return t`This email address is not valid.`; },
+  get 'auth/email-already-in-use'() { return t`An account with this email already exists. Log in instead.`; },
+  get 'auth/weak-password'() { return t`Use at least 6 characters for the password.`; },
+  get 'auth/too-many-requests'() { return t`Too many attempts. Try again in a little while.`; },
+  get 'auth/network-request-failed'() { return t`Check your internet connection and try again.`; },
+  get 'auth/popup-blocked'() { return t`The browser blocked the Google window. Allow pop-ups and try again.`; },
+  get 'auth/user-disabled'() { return t`This account has been disabled.`; },
 };
 const CANCELLED = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'];
 
 const COPY = {
-  login: { title: 'লগইন করুন', hint: 'মেসের হিসাব দেখতে লগইন করুন।', action: 'লগইন' },
-  register: { title: 'নতুন অ্যাকাউন্ট', hint: 'অ্যাকাউন্ট খুলে মেসে যোগ দিন।', action: 'অ্যাকাউন্ট খুলুন' },
-  forgot: { title: 'পাসওয়ার্ড বদলান', hint: 'আপনার ইমেইলে একটি লিংক পাঠানো হবে।', action: 'লিংক পাঠান' },
+  login: { get title() { return t`Welcome back`; }, get hint() { return t`Log in to see your mess accounts.`; }, get action() { return t`Log in`; } },
+  register: { get title() { return t`Create an account`; }, get hint() { return t`Create an account, then join your mess.`; }, get action() { return t`Create account`; } },
+  forgot: { get title() { return t`Reset your password`; }, get hint() { return t`We will send a link to your email.`; }, get action() { return t`Send link`; } },
 };
 
 export function AuthForm({ initial }: { initial: 'login' | 'register' }) {
@@ -53,7 +55,7 @@ export function AuthForm({ initial }: { initial: 'login' | 'register' }) {
       await work();
     } catch (cause) {
       const code = (cause as { code?: string }).code ?? '';
-      if (!CANCELLED.includes(code)) setError(ERRORS[code] ?? 'সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+      if (!CANCELLED.includes(code)) setError(ERRORS[code] ?? t`Something went wrong. Try again.`);
     } finally {
       setBusy(null);
     }
@@ -99,51 +101,52 @@ export function AuthForm({ initial }: { initial: 'login' | 'register' }) {
   return (
     <main className="grid min-h-dvh lg:grid-cols-[1.05fr_1fr]">
       <Welcome />
-      <div className="flex flex-col items-center justify-center px-4 py-10">
+      <div className="relative flex flex-col items-center justify-center px-4 py-20">
+        <div className="absolute top-4 right-4 flex items-center gap-1"><LanguageToggle /><ThemeToggle /></div>
         <div className="mb-6 flex items-center gap-3 lg:hidden">
           <Logo className="size-11" />
-          <span className="text-xl font-semibold text-ink">মেস ম্যানেজার</span>
+          <span className="text-xl font-semibold text-ink">{t`Mess Manager`}</span>
         </div>
         <Card key={mode} order={0} className="w-full max-w-md p-6 sm:p-8">
           <h1 className="text-2xl">{copy.title}</h1>
           <p className="mt-1 text-muted">{copy.hint}</p>
 
           {problem && <p role="alert" className="mt-4 animate-enter rounded-control bg-danger-50 px-3.5 py-2.5 text-danger-700">{problem}</p>}
-          {sent && <p role="status" className="mt-4 animate-enter rounded-control bg-brand-50 px-3.5 py-2.5 text-brand-700">লিংক পাঠানো হয়েছে। ইনবক্স ও স্প্যাম ফোল্ডার দেখুন।</p>}
+          {sent && <p role="status" className="mt-4 animate-enter rounded-control bg-brand-50 px-3.5 py-2.5 text-brand-700">{t`Link sent. Check your inbox and spam folder.`}</p>}
 
           <form onSubmit={submit} className="mt-5 grid gap-4">
             {mode === 'register' && (
-              <Field label="আপনার নাম"><Input required maxLength={60} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></Field>
+              <Field label={t`Your name`}><Input required maxLength={60} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></Field>
             )}
-            <Field label="ইমেইল"><Input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
+            <Field label={t`Email`}><Input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
             {mode !== 'forgot' && (
               <div className="relative">
-                <Field label="পাসওয়ার্ড">
+                <Field label={t`Password`}>
                   <Input
                     required minLength={mode === 'register' ? 6 : undefined} type={visible ? 'text' : 'password'} value={password} className="pr-12"
                     autoComplete={mode === 'register' ? 'new-password' : 'current-password'} onChange={(event) => setPassword(event.target.value)}
                   />
                 </Field>
-                <IconButton icon={visible ? EyeOff : Eye} label={visible ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'} onClick={() => setVisible(!visible)} className="absolute right-0.5 bottom-0.5" />
+                <IconButton icon={visible ? EyeOff : Eye} label={visible ? t`Hide password` : t`Show password`} onClick={() => setVisible(!visible)} className="absolute right-0.5 bottom-0.5" />
               </div>
             )}
             {mode === 'login' && (
-              <button type="button" onClick={() => switchTo('forgot')} className="-mt-1 justify-self-end text-[15px] font-medium text-brand-700 hover:underline">পাসওয়ার্ড ভুলে গেছেন?</button>
+              <button type="button" onClick={() => switchTo('forgot')} className="-mt-1 justify-self-end text-[15px] font-medium text-brand-700 hover:underline">{t`Forgot your password?`}</button>
             )}
-            <Button type="submit" busy={busy === 'form' || opening} disabled={!!busy}>{opening ? 'খুলছে' : copy.action}</Button>
+            <Button type="submit" busy={busy === 'form' || opening} disabled={!!busy}>{opening ? t`Opening` : copy.action}</Button>
           </form>
 
           {mode === 'forgot' ? (
-            <Button variant="ghost" onClick={() => switchTo('login')} className="mt-2 w-full">লগইনে ফিরে যান</Button>
+            <Button variant="ghost" onClick={() => switchTo('login')} className="mt-2 w-full">{t`Back to log in`}</Button>
           ) : (
             <>
-              <div className="my-5 flex items-center gap-3 text-sm text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">অথবা</div>
+              <div className="my-5 flex items-center gap-3 text-sm text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">{t`or`}</div>
               <Button variant="secondary" busy={busy === 'google'} disabled={!!busy || opening} onClick={google} className="w-full">
-                {busy !== 'google' && <GoogleMark />} Google দিয়ে চালিয়ে যান
+                {busy !== 'google' && <GoogleMark />}{' '}{t`Continue with Google`}
               </Button>
               <p className="mt-6 text-center">
-                {mode === 'login' ? 'অ্যাকাউন্ট নেই?' : 'অ্যাকাউন্ট আছে?'}{' '}
-                <Link href={mode === 'login' ? '/register' : '/login'} className="font-semibold text-brand-700 hover:underline">{mode === 'login' ? 'নতুন খুলুন' : 'লগইন করুন'}</Link>
+                {mode === 'login' ? t`No account yet?` : t`Already have an account?`}{' '}
+                <Link href={mode === 'login' ? '/register' : '/login'} className="font-semibold text-brand-700 hover:underline">{mode === 'login' ? t`Create one` : t`Welcome back`}</Link>
               </p>
             </>
           )}
@@ -156,15 +159,15 @@ export function AuthForm({ initial }: { initial: 'login' | 'register' }) {
 /** A sample of the ledger, so newcomers see what the app does before they sign up. */
 function Welcome() {
   const rows = [
-    { name: 'মিল', note: 'সকাল, দুপুর, রাত', value: '২.৫' },
-    { name: 'বাজার', note: 'চাল, ডাল, মুরগি', value: '৳১,২৪০' },
-    { name: 'জমা', note: 'মাসের শুরুতে', value: '৳৩,০০০' },
+    { name: t`Meals`, note: t`Breakfast, lunch, dinner`, value: t`2.5` },
+    { name: t`Bazaar`, note: t`Rice, lentils, chicken`, value: t`৳1,240` },
+    { name: t`Deposits`, note: t`At the start of the month`, value: t`৳3,000` },
   ];
   return (
     <section className="relative hidden flex-col justify-between overflow-hidden bg-brand-950 p-12 text-white lg:flex xl:p-16">
-      <div className="flex items-center gap-3 text-lg font-semibold"><Logo className="size-11" /> মেস ম্যানেজার</div>
+      <div className="flex items-center gap-3 text-lg font-semibold"><Logo className="size-11" />{' '}{t`Mess Manager`}</div>
       <div>
-        <p className="max-w-lg text-5xl leading-[1.2] font-semibold tracking-tight text-balance">কে কত খেল, কে কত দিল, সব হিসাব পরিষ্কার।</p>
+        <p className="max-w-lg text-5xl leading-[1.2] font-semibold tracking-tight text-balance">{t`Who ate, who paid, and what everyone owes.`}</p>
         <div className="mt-10 max-w-md rounded-card bg-white/6">
           {rows.map((row, index) => (
             <div key={row.name} style={{ '--i': index + 2 } as React.CSSProperties} className="rise flex items-baseline justify-between border-b border-white/10 px-5 py-3.5">
@@ -173,11 +176,11 @@ function Welcome() {
             </div>
           ))}
           <div style={{ '--i': 5 } as React.CSSProperties} className="rise flex items-baseline justify-between px-5 py-4 text-gold-400">
-            <span className="font-medium">মিল রেট নিজে থেকেই</span><span className="text-2xl font-semibold">৳৪৯.৬</span>
+            <span className="font-medium">{t`Meal rate, worked out for you`}</span><span className="text-2xl font-semibold">{t`৳49.6`}</span>
           </div>
         </div>
       </div>
-      <p className="text-white/55">মিল, বাজার, জমা আর খরচ এক জায়গায়।</p>
+      <p className="text-white/55">{t`Meals, bazaar, deposits and expenses, all in one place.`}</p>
     </section>
   );
 }

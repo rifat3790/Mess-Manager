@@ -1,63 +1,85 @@
 import {
-  Archive, BookOpenText, CalendarRange, ClipboardList, Crown, House, type LucideIcon, MessagesSquare,
-  Megaphone, Settings, ShieldCheck, ShoppingBasket, UsersRound, UtensilsCrossed, Wallet, WalletCards,
+  Archive, BookOpenText, Building2, CalendarRange, ChartColumn, ChartNoAxesCombined, ClipboardList, Crown, Database, History, House,
+  type LucideIcon, Megaphone, MessagesSquare, ReceiptText, Settings, ShoppingBasket, SlidersHorizontal, UserRound, UsersRound,
+  UtensilsCrossed, Vote, Wallet, WalletCards,
 } from 'lucide-react';
 import { can, isManager } from '@/lib/format';
+import { t } from '@/lib/i18n';
 import type { Me } from '@/lib/types';
 
-export interface NavItem {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-}
-export interface NavGroup {
-  title?: string;
-  items: NavItem[];
-}
+export interface NavItem { href: string; label: string; icon: LucideIcon }
+export interface NavGroup { title?: string; items: NavItem[] }
 
-const home: NavItem = { href: '/', label: 'হোম', icon: House };
-const chat: NavItem = { href: '/chat', label: 'চ্যাট', icon: MessagesSquare };
-const bazaar: NavItem = { href: '/bazaar', label: 'বাজারের তারিখ', icon: ShoppingBasket };
-const meal: NavItem = { href: '/meal', label: 'মিল', icon: UtensilsCrossed };
-const report: NavItem = { href: '/report/single', label: 'চলমান মাস', icon: ClipboardList };
-const ledger: NavItem = { href: '/ledger', label: 'খতিয়ান', icon: BookOpenText };
+const when = (show: boolean, ...items: NavItem[]) => (show ? items : []);
 
-/** Only pages this person can actually use. */
-export function navFor(me: Me): NavGroup[] {
-  if (me.role === 'Super Admin') {
-    return [{ items: [{ href: '/', label: 'অ্যাডমিন প্যানেল', icon: ShieldCheck }] }];
-  }
-  const manager = isManager(me);
-  const tabs = me.mess?.visibleTabs;
-  const when = (show: boolean | undefined, item: NavItem) => (show === false || show === undefined ? [] : [item]);
-
+function adminNav(): NavGroup[] {
   return [
     {
       items: [
-        home,
-        ...when(can(me, 'canManageMeals'), meal),
-        ...when(can(me, 'canManageExpenses'), { href: '/expense', label: 'খরচ', icon: WalletCards }),
-        ...when(can(me, 'canManageDeposits'), { href: '/deposit', label: 'টাকা জমা', icon: Wallet }),
-        bazaar,
+        { href: '/', label: t`Overview`, icon: House },
+        { href: '/admin/analytics', label: t`Analytics`, icon: ChartNoAxesCombined },
       ],
     },
     {
-      title: 'হিসাব',
+      title: t`Manage`,
       items: [
-        ...when(manager || tabs?.ledger !== false, ledger),
-        ...when(manager || tabs?.history !== false, report),
-        ...when(manager || tabs?.history !== false, { href: '/report/all', label: 'আগের মাসগুলো', icon: Archive }),
+        { href: '/admin/payments', label: t`Payments`, icon: ReceiptText },
+        { href: '/admin/messes', label: t`Messes`, icon: Building2 },
+        { href: '/admin/users', label: t`Users`, icon: UsersRound },
+        { href: '/admin/broadcast', label: t`Send message`, icon: Megaphone },
       ],
     },
     {
-      title: 'মেস',
+      title: t`Website`,
       items: [
-        { href: '/notice', label: 'নোটিশ বোর্ড', icon: Megaphone },
-        chat,
-        { href: '/members', label: 'সদস্য', icon: UsersRound },
-        ...when(manager, { href: '/month/manage', label: 'মাস', icon: CalendarRange }),
-        { href: '/subscription', label: 'সাবস্ক্রিপশন', icon: Crown },
-        ...when(manager, { href: '/settings', label: 'সেটিংস', icon: Settings }),
+        { href: '/admin/settings', label: t`Settings`, icon: SlidersHorizontal },
+        { href: '/admin/activity', label: t`Activity log`, icon: History },
+        { href: '/admin/system', label: t`System`, icon: Database },
+        { href: '/profile', label: t`My profile`, icon: UserRound },
+      ],
+    },
+  ];
+}
+
+/** Only pages this person can actually use. */
+export function navFor(me: Me): NavGroup[] {
+  if (me.role === 'Super Admin') return adminNav();
+  const manager = isManager(me);
+  const ledger = manager || me.mess?.visibleTabs.ledger !== false;
+  const history = manager || me.mess?.visibleTabs.history !== false;
+  return [
+    {
+      items: [
+        { href: '/', label: t`Home`, icon: House },
+        ...when(can(me, 'canManageMeals'), { href: '/meal', label: t`Meals`, icon: UtensilsCrossed }),
+        ...when(can(me, 'canManageExpenses'), { href: '/expense', label: t`Expenses`, icon: WalletCards }),
+        ...when(can(me, 'canManageDeposits'), { href: '/deposit', label: t`Deposits`, icon: Wallet }),
+        { href: '/bazaar', label: t`Bazaar dates`, icon: ShoppingBasket },
+      ],
+    },
+    {
+      title: t`Accounts`,
+      items: [
+        ...when(ledger, { href: '/ledger', label: t`Ledger`, icon: BookOpenText }),
+        ...when(
+          history,
+          { href: '/insights', label: t`Analytics`, icon: ChartColumn },
+          { href: '/report/single', label: t`This month`, icon: ClipboardList },
+          { href: '/report/all', label: t`Past months`, icon: Archive },
+        ),
+      ],
+    },
+    {
+      title: t`Mess`,
+      items: [
+        { href: '/notice', label: t`Notice board`, icon: Megaphone },
+        { href: '/polls', label: t`Polls`, icon: Vote },
+        { href: '/chat', label: t`Chat`, icon: MessagesSquare },
+        { href: '/members', label: t`Members`, icon: UsersRound },
+        ...when(manager, { href: '/month/manage', label: t`Months`, icon: CalendarRange }),
+        { href: '/subscription', label: t`Subscription`, icon: Crown },
+        ...when(manager, { href: '/settings', label: t`Mess settings`, icon: Settings }),
+        { href: '/profile', label: t`My profile`, icon: UserRound },
       ],
     },
   ].filter((group) => group.items.length > 0);
@@ -65,8 +87,11 @@ export function navFor(me: Me): NavGroup[] {
 
 /** The four tabs in the phone's bottom bar. The rest is under "More". */
 export function tabsFor(me: Me): NavItem[] {
-  if (me.role === 'Super Admin') return [];
-  const second = can(me, 'canManageMeals') ? meal : { ...bazaar, label: 'বাজার' };
-  const third = isManager(me) || me.mess?.visibleTabs.ledger !== false ? ledger : { href: '/notice', label: 'নোটিশ', icon: Megaphone };
-  return [home, second, third, chat];
+  const all = navFor(me).flatMap((group) => group.items);
+  const wanted =
+    me.role === 'Super Admin'
+      ? ['/', '/admin/analytics', '/admin/payments', '/admin/messes']
+      : ['/', can(me, 'canManageMeals') ? '/meal' : '/bazaar', all.some((item) => item.href === '/ledger') ? '/ledger' : '/notice', '/chat'];
+  const short: Record<string, string> = { '/bazaar': t`Bazaar`, '/notice': t`Notices` };
+  return wanted.flatMap((href) => all.filter((item) => item.href === href)).map((item) => ({ ...item, label: short[item.href] ?? item.label }));
 }

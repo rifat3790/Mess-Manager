@@ -15,8 +15,8 @@ export async function approveMember(userId: string) {
   return run(async (actor) => {
     requireManager(actor);
     const user = await User.findOneAndUpdate(inMess(actor, userId, 'Pending'), { role: 'Member' });
-    if (!user) throw new AppError('অনুরোধটি আর নেই।');
-    await notify('মেসে স্বাগতম', `${actor.mess.name} মেসে আপনার অনুরোধ মঞ্জুর হয়েছে।`, { userId, messId: actor.mess.id });
+    if (!user) throw new AppError('This request no longer exists.');
+    await notify('Welcome to the mess', `Your request to join ${actor.mess.name} was approved.`, { userId, messId: actor.mess.id });
   });
 }
 
@@ -24,7 +24,7 @@ export async function rejectMember(userId: string) {
   return run(async (actor) => {
     requireManager(actor);
     const user = await User.findOneAndUpdate(inMess(actor, userId, 'Pending'), LEAVE);
-    if (!user) throw new AppError('অনুরোধটি আর নেই।');
+    if (!user) throw new AppError('This request no longer exists.');
   });
 }
 
@@ -37,18 +37,18 @@ export async function removeMember(userId: string) {
     const stat = report?.members.find((member) => member._id === userId);
     const reasons = stat
       ? [
-          stat.totalMeal !== 0 && 'মিল',
-          stat.deposit !== 0 && 'জমা',
-          stat.singleCost !== 0 && 'ব্যক্তিগত খরচ',
-          stat.jointCost !== 0 && 'যৌথ খরচ',
+          stat.totalMeal !== 0 && 'Meals',
+          stat.deposit !== 0 && 'Deposits',
+          stat.singleCost !== 0 && 'Personal expenses',
+          stat.jointCost !== 0 && 'Shared expenses',
         ].filter(Boolean)
       : [];
     if (reasons.length) {
-      throw new AppError(`চলমান মাসে এই সদস্যের হিসাব আছে (${reasons.join(', ')})। আগে সেগুলো শূন্য করুন।`);
+      throw new AppError(`This member still has entries this month (${reasons.join(', ')}). Clear them first.`);
     }
     const user = await User.findOneAndUpdate(filter, LEAVE);
-    if (!user) throw new AppError('সদস্যটি পাওয়া যায়নি।');
-    await notify('সদস্য বাদ দেওয়া হয়েছে', `${user.name} আর এই মেসের সদস্য নন।`, { messId: actor.mess.id });
+    if (!user) throw new AppError('This member could not be found.');
+    await notify('Member removed', `${user.name} is no longer in this mess.`, { messId: actor.mess.id });
   });
 }
 
@@ -56,7 +56,8 @@ export async function setPermissions(userId: string, permissions: Permissions) {
   return run(async (actor) => {
     requireManager(actor);
     const user = await User.findOneAndUpdate(inMess(actor, userId, 'Member'), { permissions: toPermissions(permissions) });
-    if (!user) throw new AppError('সদস্যটি পাওয়া যায়নি।');
+    if (!user) throw new AppError('This member could not be found.');
+    await notify('Permissions changed', 'The manager changed what you can manage.', { userId, messId: actor.mess.id });
   });
 }
 
@@ -64,8 +65,8 @@ export async function changeManager(userId: string) {
   return run(async (actor) => {
     requireManager(actor);
     const user = await User.findOneAndUpdate(inMess(actor, userId, 'Member'), { role: 'Manager' });
-    if (!user) throw new AppError('সদস্যটি পাওয়া যায়নি।');
+    if (!user) throw new AppError('This member could not be found.');
     await User.updateMany({ messId: actor.mess.id, role: 'Manager', _id: { $ne: user._id } }, { role: 'Member' });
-    await notify('নতুন ম্যানেজার', `${user.name} এখন মেসের ম্যানেজার।`, { messId: actor.mess.id });
+    await notify('New manager', `${user.name} is now the manager of the mess.`, { messId: actor.mess.id });
   });
 }
