@@ -23,8 +23,47 @@ export const useConnected = () => useSyncExternalStore(watch, () => connected, (
 const SILENCE_MS = 45_000;
 const MAX_WAIT_MS = 30_000;
 
-export function connectLive(name: string, onNews: (event: LiveEvent) => void, onBack: () => void) {
-  const stopping = new AbortController();
+/*
+ * An open connection keeps the server running, and hosting plans count every hour of that. So only a
+ * tab that someone is looking at holds one. Push notifications cover the rest, and the first touch
+ * after a break connects again and loads what was missed.
+ */
+const HIDDEN_MS = 60_000;
+const IDLE_MS = 5 * 60_000;
+const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart'] as const;
+
+/** Calls `change` when the person leaves this tab or comes back to it. `busy` keeps it awake, as in a call. */
+function watchPresence(busy: () => boolean, change: (awake: boolean) => void) {
+  let awake = false;
+  let timer: ReturnType<typeof setTimeout>;
+  let last = 0;
+  const set = (next: boolean) => {
+    if (next !== awake) change((awake = next));
+  };
+  const plan = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => (busy() ? plan() : set(false)), document.visibilityState === 'visible' ? IDLE_MS : HIDDEN_MS);
+  };
+  const active = () => {
+    if (document.visibilityState !== 'visible' || (awake && Date.now() - last < 5000)) return;
+    last = Date.now();
+    set(true);
+    plan();
+  };
+  const seen = () => (document.visibilityState === 'visible' ? active() : plan());
+  ACTIVITY.forEach((name) => window.addEventListener(name, active, { passive: true, capture: true }));
+  document.addEventListener('visibilitychange', seen);
+  if (document.visibilityState === 'visible') active();
+  return () => {
+    clearTimeout(timer);
+    ACTIVITY.forEach((name) => window.removeEventListener(name, active, { capture: true }));
+    document.removeEventListener('visibilitychange', seen);
+  };
+}
+
+export function connectLive(name: string, onNews: (event: LiveEvent) => void, onBack: () => void, busy: () => boolean) {
+  let stopping = new AbortController();
+  let before = false;
   const tabs = 'BroadcastChannel' in window ? new BroadcastChannel(`live-${name}`) : null;
   let leading = false;
 
@@ -41,16 +80,20 @@ export function connectLive(name: string, onNews: (event: LiveEvent) => void, on
     tabs.postMessage({ ask: true });
   }
 
-  const lead = () =>
+  const lead = ({ signal }: AbortController) =>
     new Promise<void>((finish) => {
+      if (signal.aborted) return finish();
       leading = true;
       let source: EventSource | null = null;
       let silence: ReturnType<typeof setTimeout>;
       let again: ReturnType<typeof setTimeout>;
       let wait = 1000;
-      let missed = false;
+      // After a break something may have happened.
+      let missed = before;
+      before = true;
 
       const reopen = () => {
+        if (signal.aborted) return;
         source?.close();
         clearTimeout(silence);
         clearTimeout(again);
@@ -73,7 +116,7 @@ export function connectLive(name: string, onNews: (event: LiveEvent) => void, on
         } catch {
           return reopen();
         }
-        if (stopping.signal.aborted) return;
+        if (signal.aborted) return;
         source = new EventSource('/api/live');
         source.onmessage = ({ data }) => {
           listen();
@@ -106,19 +149,25 @@ export function connectLive(name: string, onNews: (event: LiveEvent) => void, on
       };
       window.addEventListener('online', wake);
       void open();
-      stopping.signal.addEventListener('abort', () => {
+      signal.addEventListener('abort', () => {
         window.removeEventListener('online', wake);
         clearTimeout(silence);
         clearTimeout(again);
         source?.close();
         announce(false);
+        leading = false;
         finish();
       });
     });
 
-  if (tabs && navigator.locks) navigator.locks.request(`live-${name}`, { signal: stopping.signal }, lead).catch(() => {});
-  else void lead();
+  const unwatch = watchPresence(busy, (awake) => {
+    if (!awake) return stopping.abort();
+    const turn = (stopping = new AbortController());
+    if (tabs && navigator.locks) navigator.locks.request(`live-${name}`, { signal: turn.signal }, () => lead(turn)).catch(() => {});
+    else void lead(turn);
+  });
   return () => {
+    unwatch();
     stopping.abort();
     setConnected(false);
     tabs?.close();

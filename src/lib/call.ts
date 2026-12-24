@@ -52,7 +52,7 @@ let listening: ReturnType<typeof setInterval> | undefined;
 const peers = new Map<string, Peer>();
 
 const patch = (changes: Partial<CallState>) => store.set((state) => ({ ...state, ...changes }));
-const inCall = () => ['outgoing', 'connecting', 'active'].includes(store.get().phase);
+export const inCall = () => ['outgoing', 'connecting', 'active'].includes(store.get().phase);
 const callId = () => store.get().call?._id;
 const step = <T = object>(type: string, body: object = {}) => post<T>('/api/call', { type, callId: callId(), device, ...body });
 const add = (list: string[], id: string) => (list.includes(id) ? list : [...list, id]);

@@ -170,6 +170,16 @@
   @media (hover: hover) {
     .lift:hover { transform: translateY(-3px); box-shadow: var(--shadow-float); }
   }
+  /* Things on the login page that hang in the air. */
+  .float { animation: float 7s ease-in-out infinite alternate; }
+  /* Thin lines like the pages of an account book, fading out to the edges. */
+  .ruled {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(to bottom, rgb(255 255 255 / 0.055) 0 1px, transparent 1px 44px);
+    mask-image: radial-gradient(120% 90% at 30% 40%, #000 20%, transparent 78%);
+  }
   .ring-bell { animation: bell 0.9s ease-in-out; transform-origin: 50% 10%; }
   .no-scrollbar {
     scrollbar-width: none;
@@ -192,6 +202,7 @@
 @keyframes grow-x { from { transform: scaleX(0); } }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes drift { to { transform: translate3d(-7%, 6%, 0) scale(1.12); } }
+@keyframes float { from { transform: translateY(-6px); } to { transform: translateY(8px); } }
 @keyframes bell {
   15%, 55% { transform: rotate(14deg); }
   35%, 75% { transform: rotate(-12deg); }

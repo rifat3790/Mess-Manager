@@ -1,7 +1,16 @@
-/** Firebase is large, so it is loaded after the page is already on screen. */
-export const loadAuth = () => (loading ??= load());
-
 let loading: ReturnType<typeof load> | undefined;
+
+/**
+ * Firebase is large, so it is loaded after the page is already on screen. A failed download is
+ * tried again and never remembered, so that one bad moment cannot block the login until a reload.
+ */
+export const loadAuth = () =>
+  (loading ??= load()
+    .catch(() => new Promise((resolve) => setTimeout(resolve, 800)).then(load))
+    .catch((error) => {
+      loading = undefined;
+      throw error;
+    }));
 
 async function load() {
   const [{ getApps, initializeApp }, sdk] = await Promise.all([import('firebase/app'), import('firebase/auth')]);

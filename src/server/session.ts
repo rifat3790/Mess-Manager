@@ -32,14 +32,26 @@ export interface TokenIdentity {
   signedInAt: number;
 }
 
+const isBadToken = (error: { code?: string }) => /^ERR_(JW[ST]_|JWKS_NO_MATCHING|JWKS_MULTIPLE|JOSE_ALG|JOSE_NOT)/.test(error.code ?? '');
+
 /** Checks that a Firebase ID token was really issued by Google for this project. */
 export async function verifyIdToken(token: string): Promise<TokenIdentity> {
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   if (!projectId) throw new Error('NEXT_PUBLIC_FIREBASE_PROJECT_ID is not set');
-  const { payload } = await jwtVerify(token, googleKeys, {
-    algorithms: ['RS256'],
-    issuer: `https://securetoken.google.com/${projectId}`,
-    audience: projectId,
+  const verify = () =>
+    jwtVerify(token, googleKeys, {
+      algorithms: ['RS256'],
+      issuer: `https://securetoken.google.com/${projectId}`,
+      audience: projectId,
+      clockTolerance: 10,
+    });
+  const { payload } = await verify().catch((error) => {
+    if (isBadToken(error)) throw error;
+    // Google's keys could not be loaded. That says nothing about the person, so try once more.
+    return verify().catch((again) => {
+      if (isBadToken(again)) throw again;
+      throw new AppError('The server is busy. Try again in a moment.', 503);
+    });
   });
   if (!payload.sub || typeof payload.email !== 'string') throw new AppError('The login details are incomplete.', 401);
   return {
@@ -97,17 +109,27 @@ export async function getActor(): Promise<Actor> {
   let identity: TokenIdentity;
   try {
     identity = await verifyIdToken(token);
-  } catch {
+  } catch (error) {
+    if (error instanceof AppError) throw error;
     throw new AppError('Your session has ended. Log in again.', 401);
   }
+  const actor = await findActor(identity);
+  if (!actor) throw new AppError('Account not found.', 401);
+  return actor;
+}
 
+/** Loads Google's keys and connects to the database, so that the login that follows does not wait for it. */
+export const warmUp = () => Promise.all([connectToDatabase(), googleKeys.fresh ? null : googleKeys.reload().catch(() => {})]);
+
+/** The account that belongs to a verified login, or null when there is none yet. */
+export async function findActor(identity: TokenIdentity): Promise<Actor | null> {
   await connectToDatabase();
   // The person and their mess in one trip to the database. This runs for every request.
   const [user] = await User.aggregate([
     { $match: { firebaseUid: identity.uid } },
     { $lookup: { from: Mess.collection.name, localField: 'messId', foreignField: '_id', as: 'mess' } },
   ]);
-  if (!user) throw new AppError('Account not found.', 401);
+  if (!user) return null;
 
   if (user.blocked) throw new AppError('This account has been blocked. Contact support.', 403);
 

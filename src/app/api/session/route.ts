@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectToDatabase from '@/lib/mongoose';
 import { SUPPORT_EMAIL } from '@/lib/config';
 import User from '@/models/User';
-import { AppError, SESSION_COOKIE, verifyIdToken } from '@/server/session';
+import { queries } from '@/server/queries';
+import { type Actor, AppError, findActor, SESSION_COOKIE, verifyIdToken, warmUp } from '@/server/session';
 import { notifySuperAdmins } from '@/server/notify';
 import { wasRemoved } from '@/server/remove-user';
 import { getPlatform } from '@/server/platform';
@@ -12,23 +12,27 @@ const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || SUPPORT_EMAIL).toLower
 /** Exchanges a Firebase ID token for an httpOnly cookie, creating the account on first login. */
 export async function POST(request: NextRequest) {
   try {
-    const { token, name } = await request.json();
+    const { token, name, first } = await request.json();
     if (typeof token !== 'string') throw new AppError('No login details were received.', 401);
-    const identity = await verifyIdToken(token).catch(() => {
+    const identity = await verifyIdToken(token).catch((error) => {
+      if (error instanceof AppError) throw error;
       throw new AppError('Your login could not be verified.', 401);
     });
 
-    await connectToDatabase();
-    const exists = await User.exists({ firebaseUid: identity.uid });
-    if (!exists) await createUser(identity, typeof name === 'string' ? name.trim().slice(0, 60) : '');
-
-    const response = NextResponse.json({ success: true, expiresAt: identity.expiresAt * 1000 });
+    let actor = await findActor(identity);
+    if (!actor) {
+      await createUser(identity, typeof name === 'string' ? name.trim().slice(0, 60) : '');
+      actor = await findActor(identity);
+    }
+    // As a duration, so that it also works on a device whose clock is wrong.
+    const seconds = Math.max(0, Math.floor(identity.expiresAt - Date.now() / 1000));
+    const response = NextResponse.json({ success: true, expiresIn: seconds * 1000, data: first === true && actor ? await firstScreen(actor) : {} });
     response.cookies.set(SESSION_COOKIE, token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      expires: new Date(identity.expiresAt * 1000),
+      maxAge: seconds,
     });
     return response;
   } catch (error) {
@@ -36,6 +40,21 @@ export async function POST(request: NextRequest) {
     console.error(error);
     return NextResponse.json({ error: 'Could not reach the server.' }, { status: 500 });
   }
+}
+
+/** Called when the login page opens, so that the server is ready by the time the form is sent. */
+export async function GET() {
+  await warmUp().catch(() => {});
+  return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+}
+
+/** What the first page shows, sent along with the login so that it is there at once. */
+async function firstScreen(actor: Actor) {
+  const inMess = actor.mess && actor.role !== 'Pending' && !actor.mess.suspended;
+  const keys = ['me', 'live', actor.isSuperAdmin ? 'admin' : inMess ? 'home' : null].filter((key) => key !== null);
+  // The login itself has worked. Anything missing here is loaded by the page.
+  const rows = await Promise.all(keys.map(async (key) => [key, await queries[key](actor, new URLSearchParams())] as const).map((row) => row.catch(() => null)));
+  return Object.fromEntries(rows.filter((row) => row !== null));
 }
 
 export async function DELETE() {

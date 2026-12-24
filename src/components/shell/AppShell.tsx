@@ -32,7 +32,7 @@ const never = () => () => {};
 const useMounted = () => useSyncExternalStore(never, () => true, () => false);
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { status, me, error, refresh } = useAuth();
+  const { status, me, error, refresh, signOut } = useAuth();
   const mounted = useMounted();
   const pathname = usePathname();
   const router = useRouter();
@@ -48,6 +48,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <main className="mx-auto max-w-md px-4 pt-24">
         <LoadError message={error ?? t`Could not connect.`} onRetry={() => window.location.reload()} />
+        <Button variant="ghost" icon={LogOut} className="mt-3 w-full" onClick={signOut}>{t`Use another account`}</Button>
       </main>
     );
   }

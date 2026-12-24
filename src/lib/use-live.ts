@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useSWRConfig } from 'swr';
-import { checkCalls, onCallEvent } from './call';
+import { checkCalls, inCall, onCallEvent } from './call';
 import { isActing } from './data';
 import { connectLive } from './live';
 import { addTo, addToChat, isViewing, roomOf, setTyping } from './messages';
@@ -61,7 +61,7 @@ export function useLive(me: Me, onMessage?: (message: ChatMessage) => void) {
         load(event.kind);
       }
     };
-    const stop = connectLive(`${meId}-${messId}`, receive, () => void checkCalls());
+    const stop = connectLive(`${meId}-${messId}`, receive, () => void checkCalls(), inCall);
     return () => {
       stop();
       clearTimeout(timer);
