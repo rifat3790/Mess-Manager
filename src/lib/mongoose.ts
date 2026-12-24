@@ -1,40 +1,21 @@
-import mongoose from "mongoose";
-
-const MONGODB_URI = process.env.MONGODB_URI;
-
-if (!MONGODB_URI) {
-  throw new Error("Please define the MONGODB_URI environment variable inside .env.local");
-}
+import 'server-only';
+import mongoose from 'mongoose';
 
 declare global {
-  var mongoose: any;
+  // Kept on the global object so that hot reloads reuse the connection.
+  var mongooseConnection: Promise<typeof mongoose> | undefined;
 }
 
-let cached = global.mongoose;
+export default function connectToDatabase() {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) throw new Error('MONGODB_URI is not set. Copy .env.example to .env.local and fill it in.');
 
-if (!cached) {
-  cached = global.mongoose = { conn: null, promise: null };
-}
-
-async function connectToDatabase() {
-  if (cached.conn) {
-    return cached.conn;
-  }
-
-  if (!cached.promise) {
-    const opts = {
-      bufferCommands: true,
-      maxPoolSize: 10,
-      serverSelectionTimeoutMS: 5000,
-      socketTimeoutMS: 45000,
-    };
-
-    cached.promise = mongoose.connect(MONGODB_URI!, opts).then((mongoose) => {
-      return mongoose;
+  globalThis.mongooseConnection ??= mongoose
+    .connect(uri, { maxPoolSize: 10, serverSelectionTimeoutMS: 5000, socketTimeoutMS: 45_000 })
+    .catch((error) => {
+      // Forget a failed attempt, so that the next request tries again.
+      globalThis.mongooseConnection = undefined;
+      throw error;
     });
-  }
-  cached.conn = await cached.promise;
-  return cached.conn;
+  return globalThis.mongooseConnection;
 }
-
-export default connectToDatabase;

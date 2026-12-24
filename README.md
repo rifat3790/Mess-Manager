@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mess Manager (মেস ম্যানেজার)
 
-## Getting Started
+A Bangla web app for running a shared mess: meals, bazaar, deposits, expenses and everyone's balance. It works on phones, tablets and desktops, and can be installed as an app.
 
-First, run the development server:
+## Run it locally
 
 ```bash
+npm install
+cp .env.example .env.local   # then fill in the values
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. Email/password and Google sign-in must be enabled in Firebase Authentication.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## How it is organised
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Folder | What it holds |
+| --- | --- |
+| `src/app` | Pages, server actions (`actions`) and the two API routes |
+| `src/server` | Session check, accounting and read queries. Runs only on the server |
+| `src/components` | Shared UI, the app shell and the dashboards |
+| `src/lib` | Dates, formatting, types and the client data layer |
+| `src/models` | Mongoose models |
 
-## Learn More
+Every read and write checks the signed-in user on the server. Calendar days are always counted in Asia/Dhaka.
 
-To learn more about Next.js, take a look at the following resources:
+## Accounting rules
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Meal rate = bazaar expenses / total meals.
+- Joint expenses are split equally between the chosen members.
+- Personal expenses count for one member only.
+- Balance = deposits - meal cost - joint share - personal expenses.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Checks
 
-## Deploy on Vercel
+```bash
+npm run lint
+npm run build
+bash scripts/security-check.sh
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The security check also runs on GitHub for every push. Never commit `.env.local`.

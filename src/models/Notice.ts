@@ -18,4 +18,6 @@ const NoticeSchema: Schema = new Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
+NoticeSchema.index({ messId: 1, createdAt: -1 });
+
 export default mongoose.models.Notice || mongoose.model<INotice>('Notice', NoticeSchema);

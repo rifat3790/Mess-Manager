@@ -1,157 +1,35 @@
-"use server";
+'use server';
 
-import connectToDatabase from "@/lib/mongoose";
-import ChatMessage from "@/models/ChatMessage";
-import User from "@/models/User";
-import mongoose from "mongoose";
+import ChatMessage from '@/models/ChatMessage';
+import User from '@/models/User';
+import { id, run, text } from '@/server/run';
+import { AppError, requireMess } from '@/server/session';
 
-export async function getGroupMessages(userId: string) {
-  try {
-    await connectToDatabase();
-    const user = await User.findById(userId).lean();
-    if (!user || !user.messId) return { success: false, error: "Mess not found" };
-
-    const messages = await ChatMessage.find({ isGroup: true, messId: user.messId })
-      .populate('senderId', 'name photoURL role')
-      .sort({ createdAt: 1 })
-      .limit(100)
-      .lean();
-    return { success: true, messages: JSON.parse(JSON.stringify(messages)) };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
+/** Sends to the whole mess, or to one member when receiverId is given. */
+export async function sendMessage(message: string, receiverId?: string) {
+  return run(async (actor) => {
+    requireMess(actor);
+    const body = { senderId: actor.id, messId: actor.mess.id, message: text(message, 'মেসেজ', 1000) };
+    if (!receiverId) {
+      await ChatMessage.create({ ...body, isGroup: true });
+      return;
+    }
+    const receiver = await User.exists({ _id: id(receiverId), messId: actor.mess.id, role: { $ne: 'Pending' } });
+    if (!receiver) throw new AppError('সদস্যটি এই মেসে নেই।');
+    await ChatMessage.create({ ...body, receiverId, isGroup: false, isRead: false });
+  });
 }
 
-export async function getDirectMessages(userId: string) {
-  try {
-    await connectToDatabase();
-    const user = await User.findById(userId).lean();
-    if (!user || !user.messId) return { success: false, error: "Mess not found" };
-    
-    // Fetch all private messages involving this user in this mess
-    const messages = await ChatMessage.find({
-      isGroup: false,
-      messId: user.messId,
-      $or: [
-        { senderId: userId },
-        { receiverId: userId }
-      ]
-    })
-      .populate('senderId', 'name photoURL role')
-      .populate('receiverId', 'name photoURL role')
-      .sort({ createdAt: 1 })
-      .limit(300)
-      .lean();
-
-    return { success: true, messages: JSON.parse(JSON.stringify(messages)) };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
-}
-
-export async function sendGroupMessage(senderId: string, message: string) {
-  try {
-    await connectToDatabase();
-    const user = await User.findById(senderId).lean();
-    if (!user || !user.messId) return { success: false, error: "Mess not found" };
-
-    const msg = await ChatMessage.create({
-      senderId,
-      message,
-      isGroup: true,
-      messId: user.messId
-    });
-    
-    const populated = await ChatMessage.findById(msg._id).populate('senderId', 'name photoURL role').lean();
-    return { success: true, message: JSON.parse(JSON.stringify(populated)) };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
-}
-
-export async function sendDirectMessage(senderId: string, receiverId: string, message: string) {
-  try {
-    await connectToDatabase();
-    const user = await User.findById(senderId).lean();
-    if (!user || !user.messId) return { success: false, error: "Mess not found" };
-    
-    const msg = await ChatMessage.create({
-      senderId,
-      receiverId,
-      message,
-      isGroup: false,
-      isRead: false,
-      messId: user.messId
-    });
-    
-    const populated = await ChatMessage.findById(msg._id)
-      .populate('senderId', 'name photoURL role')
-      .populate('receiverId', 'name photoURL role')
-      .lean();
-      
-    return { success: true, message: JSON.parse(JSON.stringify(populated)) };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
-}
-
-export async function getUnreadCount(userId: string) {
-  try {
-    await connectToDatabase();
-    
-    const user = await User.findById(userId).select('lastGroupChatRead messId').lean();
-    if (!user || !user.messId) return { success: true, count: 0 };
-
-    // Unread direct messages
-    const directCount = await ChatMessage.countDocuments({
-      receiverId: new mongoose.Types.ObjectId(userId),
-      isGroup: false,
-      messId: user.messId,
-      isRead: { $ne: true }
-    });
-    
-    // Unread group messages
-    const lastRead = user.lastGroupChatRead || new Date(0);
-    const groupCount = await ChatMessage.countDocuments({
-      isGroup: true,
-      messId: user.messId,
-      createdAt: { $gt: lastRead }
-    });
-
-    return { success: true, count: directCount + groupCount };
-  } catch (error: any) {
-    return { success: false, count: 0 };
-  }
-}
-
-export async function markMessagesAsRead(userId: string, senderId: string) {
-  try {
-    await connectToDatabase();
-    const user = await User.findById(userId).lean();
-    if (!user || !user.messId) return { success: false, error: "Mess not found" };
-
+export async function markChatRead(senderId?: string) {
+  return run(async (actor) => {
+    requireMess(actor);
+    if (!senderId) {
+      await User.updateOne({ _id: actor.id }, { lastGroupChatRead: new Date() });
+      return;
+    }
     await ChatMessage.updateMany(
-      { 
-        receiverId: new mongoose.Types.ObjectId(userId), 
-        senderId: new mongoose.Types.ObjectId(senderId), 
-        isGroup: false, 
-        messId: user.messId,
-        isRead: { $ne: true } 
-      },
-      { $set: { isRead: true } }
+      { messId: actor.mess.id, isGroup: false, senderId: id(senderId), receiverId: actor.id, isRead: { $ne: true } },
+      { isRead: true },
     );
-    return { success: true };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
-}
-
-export async function markGroupMessagesAsRead(userId: string) {
-  try {
-    await connectToDatabase();
-    await User.findByIdAndUpdate(new mongoose.Types.ObjectId(userId), { lastGroupChatRead: new Date() });
-    return { success: true };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
+  });
 }

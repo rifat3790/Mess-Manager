@@ -1,364 +1,103 @@
-"use server";
+'use server';
 
-import connectToDatabase from "@/lib/mongoose";
-import SubscriptionRequest from "@/models/SubscriptionRequest";
-import Mess from "@/models/Mess";
-import User from "@/models/User";
-import { createNotification } from "./notificationActions";
-import { revalidatePath } from "next/cache";
+import { PAYMENT_METHODS, PLANS } from '@/lib/config';
+import { formatDate } from '@/lib/dates';
+import Mess from '@/models/Mess';
+import SubscriptionRequest from '@/models/SubscriptionRequest';
+import { notify, notifySuperAdmins } from '@/server/notify';
+import { id, number, oneOf, run, text } from '@/server/run';
+import { AppError, requireMess, requireSuperAdmin } from '@/server/session';
 
-export async function submitSubscriptionRequest(
-  userId: string | any,
-  messId: string | any,
-  paymentMethod: 'bKash' | 'Nagad' | 'Rocket',
-  senderPhone: string,
-  trxId: string,
-  amount: number,
-  months: number
-) {
-  try {
-    await connectToDatabase();
+const DAYS_PER_MONTH = 31;
+const bn = (value: number) => value.toLocaleString('bn-BD');
 
-    // Register models
-    if (!Mess) {}
-    if (!User) {}
+export async function requestSubscription(input: { months: number; method: string; phone: string; trxId: string }) {
+  return run(async (actor) => {
+    requireMess(actor);
+    const plan = PLANS.find((item) => item.months === input?.months);
+    if (!plan) throw new AppError('একটি প্ল্যান বাছাই করুন।');
+    const method = oneOf(input.method, PAYMENT_METHODS);
+    const phone = text(input.phone, 'ফোন নম্বর', 20).replace(/[\s-]/g, '');
+    if (!/^(\+?88)?01\d{9}$/.test(phone)) throw new AppError('সঠিক ১১ সংখ্যার ফোন নম্বর দিন।');
+    const trxId = text(input.trxId, 'ট্রানজেকশন আইডি', 30).toUpperCase();
+    if (!/^[A-Z0-9]{6,30}$/.test(trxId)) throw new AppError('ট্রানজেকশন আইডি সঠিক নয়।');
 
-    const resolvedUserId = typeof userId === 'object' && userId?._id ? userId._id.toString() : userId?.toString();
-    const resolvedMessId = typeof messId === 'object' && messId?._id ? messId._id.toString() : messId?.toString();
-
-    if (!resolvedUserId || !resolvedMessId) {
-      return { success: false, error: "ইউজার অথবা মেস আইডি পাওয়া যায়নি।" };
+    if (await SubscriptionRequest.exists({ messId: actor.mess.id, status: 'Pending' })) {
+      throw new AppError('একটি পেমেন্ট আগে থেকেই যাচাইয়ের অপেক্ষায় আছে।');
     }
-
-    if (!senderPhone || !trxId || !amount || !months) {
-      return { success: false, error: "সকল প্রয়োজনীয় তথ্য পূরণ করুন।" };
+    if (await SubscriptionRequest.exists({ trxId, status: { $ne: 'Rejected' } })) {
+      throw new AppError('এই ট্রানজেকশন আইডি আগে ব্যবহার করা হয়েছে।');
     }
-
-    const cleanTrxId = trxId.trim().toUpperCase();
-    const cleanPhone = senderPhone.trim();
-
-    // Check if user or mess already has ANY pending subscription request
-    const existingPending = await SubscriptionRequest.findOne({
-      $or: [
-        { messId: resolvedMessId, status: 'Pending' },
-        { userId: resolvedUserId, status: 'Pending' }
-      ]
+    await SubscriptionRequest.create({
+      messId: actor.mess.id, userId: actor.id, paymentMethod: method, senderPhone: phone, trxId,
+      amount: plan.price, months: plan.months,
     });
-
-    if (existingPending) {
-      return {
-        success: false,
-        error: `⚠️ আপনার ইতোমধ্যে একটি পেমেন্ট রিকোয়েস্ট (TrxID: ${existingPending.trxId}) পেন্ডিং রয়েছে! সুপার অ্যাডমিন সেটি অনুমোদন বা বাতিল না করা পর্যন্ত আবার আবেদন করা যাবে না।`
-      };
-    }
-
-    const request = await SubscriptionRequest.create({
-      messId: resolvedMessId,
-      userId: resolvedUserId,
-      paymentMethod,
-      senderPhone: cleanPhone,
-      trxId: cleanTrxId,
-      amount,
-      months,
-      status: 'Pending'
-    });
-
-    // Notify Super Admin
-    const superAdmins = await User.find({ role: 'Super Admin' }).select('_id');
-    for (const sa of superAdmins) {
-      await createNotification(
-        "💳 নতুন মেস সাবস্ক্রিপশন পেমেন্ট রিকোয়েস্ট",
-        `নতুন পেমেন্ট: ৳${amount} (${months} মাস)। TrxID: ${cleanTrxId}, মেথড: ${paymentMethod} (${cleanPhone})।`,
-        sa._id.toString()
-      );
-    }
-
-    revalidatePath('/', 'layout');
-    revalidatePath('/subscription');
-    return { success: true, request: JSON.parse(JSON.stringify(request)) };
-  } catch (error: any) {
-    console.error("Error submitting subscription request:", error);
-    return { success: false, error: error.message };
-  }
+    await notifySuperAdmins('নতুন পেমেন্ট', `${actor.mess.name}: ৳${bn(plan.price)}, ${bn(plan.months)} মাস, ${method}, TrxID ${trxId}`);
+  });
 }
 
-export async function getSubscriptionRequests(adminUserId: string | any) {
-  try {
-    await connectToDatabase();
-    
-    if (!Mess) {}
-    if (!User) {}
-
-    const resolvedAdminId = typeof adminUserId === 'object' && adminUserId?._id ? adminUserId._id.toString() : adminUserId?.toString();
-    const admin = await User.findById(resolvedAdminId).lean();
-    if (!admin || admin.role !== 'Super Admin') {
-      return { success: false, error: 'অনুমতি নেই (Super Admin Required)' };
-    }
-
-    const requests = await SubscriptionRequest.find()
-      .populate('messId', 'name code status subscriptionStatus subscriptionExpiresAt')
-      .populate('userId', 'name email role')
-      .sort({ createdAt: -1 })
-      .lean();
-
-    return { success: true, requests: JSON.parse(JSON.stringify(requests)) };
-  } catch (error: any) {
-    console.error("Error fetching subscription requests:", error);
-    return { success: false, error: error.message };
-  }
+async function extend(messId: string, months: number, trxId?: string) {
+  const mess = await Mess.findById(messId);
+  if (!mess) throw new AppError('মেসটি পাওয়া যায়নি।');
+  const start = Math.max(Date.now(), mess.subscriptionExpiresAt?.getTime() ?? 0);
+  mess.subscriptionStatus = 'Active';
+  mess.subscriptionExpiresAt = new Date(start + months * DAYS_PER_MONTH * 86_400_000);
+  mess.subscriptionPlanMonths = months;
+  if (trxId) mess.lastPaymentTrxId = trxId;
+  await mess.save();
+  await notify('সাবস্ক্রিপশন সচল', `${bn(months)} মাস যোগ হয়েছে। মেয়াদ ${formatDate(mess.subscriptionExpiresAt)} পর্যন্ত।`, { messId });
 }
 
-export async function approveSubscriptionRequest(
-  adminUserId: string,
-  requestId: string,
-  monthsOverride?: number
-) {
-  try {
-    await connectToDatabase();
-
-    const admin = await User.findById(adminUserId).lean();
-    if (!admin || admin.role !== 'Super Admin') {
-      return { success: false, error: 'অনুমতি নেই (Super Admin Required)' };
-    }
-
-    const reqDoc = await SubscriptionRequest.findById(requestId);
-    if (!reqDoc) {
-      return { success: false, error: 'পেমেন্ট রিকোয়েস্ট পাওয়া যায়নি।' };
-    }
-
-    const monthsToApprove = monthsOverride && monthsOverride > 0 ? monthsOverride : reqDoc.months;
-    const messId = reqDoc.messId;
-
-    const mess = await Mess.findById(messId);
-    if (!mess) {
-      return { success: false, error: 'মেস পাওয়া যায়নি।' };
-    }
-
-    // Calculate subscription validity starting from now (or extending if currently active)
-    const now = new Date();
-    let startDate = now;
-    if (mess.subscriptionExpiresAt && new Date(mess.subscriptionExpiresAt) > now) {
-      startDate = new Date(mess.subscriptionExpiresAt);
-    }
-
-    // 1 Month = 31 Days calculation
-    const daysToAdd = monthsToApprove * 31;
-    const expiresAt = new Date(startDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
-
-    // Update Mess status
-    mess.subscriptionStatus = 'Active';
-    mess.subscriptionExpiresAt = expiresAt;
-    mess.subscriptionPlanMonths = monthsToApprove;
-    mess.lastPaymentTrxId = reqDoc.trxId;
-    await mess.save();
-
-    // Update Request status
-    reqDoc.status = 'Approved';
-    reqDoc.months = monthsToApprove;
-    reqDoc.approvedAt = now;
-    await reqDoc.save();
-
-    // Notify Mess Manager and Members
-    const formattedExpiry = expiresAt.toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' });
-    await createNotification(
-      "🎉 প্রিমিয়াম সাবস্ক্রিপশন সচল হয়েছে!",
-      `আপনার মেসের ${monthsToApprove} মাসের প্রিমিয়াম সাবস্ক্রিপশন সফলভাবে অনুমোদিত হয়েছে! মেম্বার শিপের মেয়াদ শেষ হবে: ${formattedExpiry}।`,
-      undefined,
-      messId.toString()
+export async function approveSubscription(requestId: string, months: number) {
+  return run(async (actor) => {
+    requireSuperAdmin(actor);
+    const length = Math.round(number(months, 'মাস', 1, 24));
+    // Only one click can move the request out of Pending, so a payment is never counted twice.
+    const request = await SubscriptionRequest.findOneAndUpdate(
+      { _id: id(requestId), status: 'Pending' },
+      { status: 'Approved', months: length, approvedAt: new Date() },
     );
-
-    revalidatePath('/', 'layout');
-    revalidatePath('/subscription');
-    return { success: true };
-  } catch (error: any) {
-    console.error("Error approving subscription request:", error);
-    return { success: false, error: error.message };
-  }
+    if (!request) throw new AppError('পেমেন্টটি আগেই নিষ্পত্তি হয়েছে।');
+    await extend(String(request.messId), length, request.trxId);
+  });
 }
 
-export async function rejectSubscriptionRequest(
-  adminUserId: string,
-  requestId: string,
-  adminNote?: string
-) {
-  try {
-    await connectToDatabase();
+export async function rejectSubscription(requestId: string, reason: string) {
+  return run(async (actor) => {
+    requireSuperAdmin(actor);
+    const adminNote = text(reason, 'কারণ', 300);
+    const request = await SubscriptionRequest.findOneAndUpdate({ _id: id(requestId), status: 'Pending' }, { status: 'Rejected', adminNote });
+    if (!request) throw new AppError('পেমেন্টটি আগেই নিষ্পত্তি হয়েছে।');
+    await notify('পেমেন্ট বাতিল', `কারণ: ${adminNote}`, { userId: String(request.userId), messId: String(request.messId) });
+  });
+}
 
-    const admin = await User.findById(adminUserId).lean();
-    if (!admin || admin.role !== 'Super Admin') {
-      return { success: false, error: 'অনুমতি নেই (Super Admin Required)' };
-    }
+export async function grantSubscription(messId: string, months: number) {
+  return run(async (actor) => {
+    requireSuperAdmin(actor);
+    await extend(id(messId), Math.round(number(months, 'মাস', 1, 24)));
+  });
+}
 
-    const reqDoc = await SubscriptionRequest.findById(requestId);
-    if (!reqDoc) {
-      return { success: false, error: 'পেমেন্ট রিকোয়েস্ট পাওয়া যায়নি।' };
-    }
-
-    reqDoc.status = 'Rejected';
-    reqDoc.adminNote = adminNote || 'পেমেন্ট ও TrxID সঠিক নয় অথবা যাচাই করা যায়নি।';
-    await reqDoc.save();
-
-    await createNotification(
-      "❌ সাবস্ক্রিপশন পেমেন্ট রিকোয়েস্ট বাতিল",
-      `আপনার মেসের সাবস্ক্রিপশন পেমেন্ট রিকোয়েস্টটি বাতিল করা হয়েছে। কারণ: ${reqDoc.adminNote}`,
-      reqDoc.userId.toString()
+export async function sendSubscriptionMessage(requestId: string, message: string) {
+  return run(async (actor) => {
+    if (!actor.isSuperAdmin) requireMess(actor);
+    const body = text(message, 'মেসেজ', 1000);
+    const request = await SubscriptionRequest.findOneAndUpdate(
+      { _id: id(requestId), ...(actor.isSuperAdmin ? {} : { messId: actor.mess!.id }) },
+      {
+        $push: {
+          messages: {
+            senderRole: actor.isSuperAdmin ? 'Super Admin' : 'User', senderName: actor.name, text: body, createdAt: new Date(),
+          },
+        },
+      },
     );
-
-    revalidatePath('/', 'layout');
-    revalidatePath('/subscription');
-    return { success: true };
-  } catch (error: any) {
-    console.error("Error rejecting subscription request:", error);
-    return { success: false, error: error.message };
-  }
-}
-
-export async function sendSubscriptionMessage(
-  userId: string | any,
-  requestId: string,
-  text: string
-) {
-  try {
-    await connectToDatabase();
-
-    const resolvedUserId = typeof userId === 'object' && userId?._id ? userId._id.toString() : userId?.toString();
-    const user = await User.findById(resolvedUserId).lean();
-    if (!user) return { success: false, error: 'ইউজার পাওয়া যায়নি।' };
-
-    const reqDoc = await SubscriptionRequest.findById(requestId);
-    if (!reqDoc) return { success: false, error: 'পেমেন্ট রিকোয়েস্ট পাওয়া যায়নি।' };
-
-    const senderRole: 'Super Admin' | 'User' = user.role === 'Super Admin' ? 'Super Admin' : 'User';
-    const messageObj = {
-      senderRole,
-      senderName: user.name,
-      text: text.trim(),
-      createdAt: new Date()
-    };
-
-    if (!reqDoc.messages) {
-      reqDoc.messages = [];
-    }
-    reqDoc.messages.push(messageObj as any);
-    await reqDoc.save();
-
-    // Send push notification to recipient
-    if (senderRole === 'Super Admin') {
-      await createNotification(
-        "💬 সাবস্ক্রিপশন পেমেন্ট বার্তা (Super Admin)",
-        `সুপার অ্যাডমিন বার্তা পাঠিয়েছেন: "${text.trim()}"`,
-        reqDoc.userId.toString()
-      );
+    if (!request) throw new AppError('পেমেন্টটি পাওয়া যায়নি।');
+    if (actor.isSuperAdmin) {
+      await notify('সাপোর্ট থেকে মেসেজ', body, { userId: String(request.userId), messId: String(request.messId) });
     } else {
-      const superAdmins = await User.find({ role: 'Super Admin' }).select('_id');
-      for (const sa of superAdmins) {
-        await createNotification(
-          "💬 সাবস্ক্রিপশন উত্তর বার্তা",
-          `মেস ব্যবহারকারী (${user.name}) বার্তা পাঠিয়েছেন: "${text.trim()}"`,
-          sa._id.toString()
-        );
-      }
+      await notifySuperAdmins('সাবস্ক্রিপশন মেসেজ', `${actor.name}: ${body}`);
     }
-
-    revalidatePath('/', 'layout');
-    revalidatePath('/subscription');
-    return { success: true, request: JSON.parse(JSON.stringify(reqDoc)) };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
-}
-
-export async function getMessSubscriptionDetails(messId: string | any) {
-  try {
-    await connectToDatabase();
-
-    const resolvedMessId = typeof messId === 'object' && messId?._id ? messId._id.toString() : messId?.toString();
-    const mess = await Mess.findById(resolvedMessId).lean();
-    if (!mess) return { success: false, error: 'মেস পাওয়া যায়নি' };
-
-    const pendingRequest = await SubscriptionRequest.findOne({
-      messId: resolvedMessId,
-      status: 'Pending'
-    }).sort({ createdAt: -1 }).lean();
-
-    const latestRequest = await SubscriptionRequest.findOne({
-      messId: resolvedMessId
-    }).sort({ createdAt: -1 }).lean();
-
-    const now = new Date();
-    const expiresAt = mess.subscriptionExpiresAt ? new Date(mess.subscriptionExpiresAt) : null;
-    const isActive = mess.subscriptionStatus === 'Active' && expiresAt && expiresAt > now;
-
-    let daysLeft = 0;
-    if (expiresAt && expiresAt > now) {
-      const diffMs = expiresAt.getTime() - now.getTime();
-      daysLeft = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-    }
-
-    return {
-      success: true,
-      subscription: {
-        status: isActive ? 'Active' : (mess.subscriptionStatus === 'Expired' || expiresAt ? 'Expired' : 'None'),
-        isActive,
-        expiresAt: expiresAt ? expiresAt.toISOString() : null,
-        daysLeft,
-        planMonths: mess.subscriptionPlanMonths || 0,
-        lastTrxId: mess.lastPaymentTrxId || null,
-        pendingRequest: pendingRequest ? JSON.parse(JSON.stringify(pendingRequest)) : null,
-        latestRequest: latestRequest ? JSON.parse(JSON.stringify(latestRequest)) : null
-      }
-    };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
-}
-
-export async function grantMessSubscription(
-  adminUserId: string | any,
-  messId: string | any,
-  months: number
-) {
-  try {
-    await connectToDatabase();
-
-    const resolvedAdminId = typeof adminUserId === 'object' && adminUserId?._id ? adminUserId._id.toString() : adminUserId?.toString();
-    const admin = await User.findById(resolvedAdminId).lean();
-    if (!admin || admin.role !== 'Super Admin') {
-      return { success: false, error: 'অনুমতি নেই (Super Admin Required)' };
-    }
-
-    const resolvedMessId = typeof messId === 'object' && messId?._id ? messId._id.toString() : messId?.toString();
-    const mess = await Mess.findById(resolvedMessId);
-    if (!mess) {
-      return { success: false, error: 'মেস পাওয়া যায়নি।' };
-    }
-
-    const now = new Date();
-    let startDate = now;
-    if (mess.subscriptionExpiresAt && new Date(mess.subscriptionExpiresAt) > now) {
-      startDate = new Date(mess.subscriptionExpiresAt);
-    }
-
-    const daysToAdd = months * 31;
-    const expiresAt = new Date(startDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
-
-    mess.subscriptionStatus = 'Active';
-    mess.subscriptionExpiresAt = expiresAt;
-    mess.subscriptionPlanMonths = months;
-    await mess.save();
-
-    const formattedExpiry = expiresAt.toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' });
-    await createNotification(
-      "👑 মেস সাবস্ক্রিপশন সচল করা হয়েছে!",
-      `সুপার অ্যাডমিন কর্তৃক আপনার মেসে ${months} মাসের প্রিমিয়াম সাবস্ক্রিপশন সচল করা হয়েছে! মেয়াদ শেষ হবে: ${formattedExpiry}।`,
-      undefined,
-      resolvedMessId
-    );
-
-    revalidatePath('/', 'layout');
-    revalidatePath('/subscription');
-    return { success: true };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
+  });
 }

@@ -1,118 +1,81 @@
-"use client";
+'use client';
 
-import { useAuth } from '@/context/AuthContext';
-import { Calendar, Loader2, CheckCircle2, Clock } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { getAllMonths, setActiveMonth } from '@/app/actions/adminActions';
+import { type FormEvent, useState } from 'react';
+import { CalendarRange, Plus } from 'lucide-react';
+import { setActiveMonth, startMonth } from '@/app/actions/monthActions';
+import {
+  Badge, Button, Card, Confirm, type Confirmation, Denied, Empty, Field, Input, LoadError, Modal, Notice, PageHeader, PageSkeleton, Switch,
+} from '@/components/ui';
+import { useMe } from '@/context/AuthContext';
+import { MONTHS_KEPT } from '@/lib/config';
+import { useAct, useData } from '@/lib/data';
+import { dayKey, formatDate } from '@/lib/dates';
+import { bn, isManager } from '@/lib/format';
 
-export default function ManageMonthPage() {
-  const { mongoUser, loading: authLoading } = useAuth();
-  const router = useRouter();
-  
-  const [months, setMonths] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
+const suggestName = () => new Intl.DateTimeFormat('bn-BD', { timeZone: 'Asia/Dhaka', month: 'long', year: 'numeric' }).format();
 
-  useEffect(() => {
-    if (!authLoading && (!mongoUser || (mongoUser.role !== 'Super Admin' && mongoUser.role !== 'Manager'))) {
-      router.push('/');
-    }
-  }, [mongoUser, authLoading, router]);
+export default function MonthsPage() {
+  const me = useMe();
+  const allowed = isManager(me);
+  const { data, error, mutate } = useData(allowed ? 'months' : null);
+  const { act, busy } = useAct();
+  const [draft, setDraft] = useState<{ name: string; date: string; carry: boolean } | null>(null);
+  const [confirm, setConfirm] = useState<Confirmation | null>(null);
 
-  useEffect(() => {
-    async function fetchMonths() {
-      if (!mongoUser?._id) return;
-      const res = await getAllMonths(mongoUser._id);
-      if (res.success) {
-        setMonths(res.months);
-      }
-      setLoading(false);
-    }
-    if (mongoUser) {
-      fetchMonths();
-    }
-  }, [mongoUser]);
+  if (!allowed) return <Denied />;
+  if (!data) return error ? <LoadError message={error.message} onRetry={() => mutate()} /> : <PageSkeleton />;
 
-  const handleActivate = async (id: string) => {
-    if (!mongoUser) return;
-    setUpdatingId(id);
-    const res = await setActiveMonth(id, mongoUser._id);
-    if (res.success) {
-      setMonths(months.map(m => ({ ...m, isActive: m._id === id })));
-      alert('চলমান মাস পরিবর্তন করা হয়েছে!');
-    } else {
-      alert('সমস্যা হয়েছে: ' + res.error);
-    }
-    setUpdatingId(null);
+  const expiring = data.slice(MONTHS_KEPT - 1);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (draft && (await act('start', () => startMonth(draft.name, draft.date, draft.carry), `${draft.name} শুরু হয়েছে`))) setDraft(null);
   };
 
-  if (authLoading || loading) {
-    return (
-      <div className="flex justify-center items-center min-h-[60vh]">
-        <Loader2 className="w-10 h-10 animate-spin text-blue-500" />
-      </div>
-    );
-  }
-
-  if (!mongoUser || (mongoUser.role !== 'Super Admin' && mongoUser.role !== 'Manager')) return null;
-
   return (
-    <div className="w-full space-y-6 mt-4">
-      <div className="bg-white p-8 rounded-3xl shadow-sm border border-gray-100 flex items-center gap-4">
-        <div className="w-14 h-14 bg-purple-50 text-purple-600 rounded-2xl flex items-center justify-center">
-          <Calendar className="w-7 h-7" />
-        </div>
-        <div>
-          <h2 className="text-2xl font-bold text-gray-900">মাস ম্যানেজমেন্ট</h2>
-          <p className="text-gray-500 mt-1">যেকোনো মাসকে চলমান মাস (Active Month) হিসেবে সেট করুন</p>
-        </div>
-      </div>
+    <>
+      <PageHeader title="মাস" hint="মিল, জমা আর খরচ চলমান মাসের হিসাবে যোগ হয়">
+        <Button icon={Plus} onClick={() => setDraft({ name: suggestName(), date: dayKey(), carry: data.length > 0 })}>নতুন মাস শুরু করুন</Button>
+      </PageHeader>
+      <Card order={0}>
+        {data.length === 0 && <Empty icon={CalendarRange} title="এখনো কোনো মাস নেই">প্রথম মাস শুরু করলে হিসাব রাখা যাবে।</Empty>}
+        <ul className="divide-y divide-line">
+          {data.map((month) => (
+            <li key={month._id} className="flex min-h-16 flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1"><p className="font-medium text-ink">{month.name}</p><p className="text-sm text-muted">শুরু {formatDate(month.startDate)}</p></div>
+              {month.isActive ? (
+                <Badge tone="brand">চলমান</Badge>
+              ) : (
+                <Button
+                  size="sm" variant="secondary"
+                  onClick={() => setConfirm({
+                    title: `${month.name} চালু করবেন?`, message: 'এর পর থেকে সব নতুন মিল, জমা আর খরচ এই মাসে যোগ হবে।', action: 'মাসটি চালু করুন',
+                    run: () => act('active', () => setActiveMonth(month._id), `${month.name} এখন চলমান মাস`),
+                  })}
+                >
+                  চালু করুন
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
 
-      <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="p-6 border-b border-gray-100 bg-gray-50/50">
-          <h3 className="font-bold text-gray-800">সকল মাসের তালিকা</h3>
-        </div>
-        
-        <div className="p-2">
-          {months.length === 0 ? (
-            <p className="p-6 text-center text-gray-500">কোনো মাস পাওয়া যায়নি</p>
-          ) : (
-            <div className="divide-y divide-gray-100">
-              {months.map(month => (
-                <div key={month._id} className="p-4 flex items-center justify-between hover:bg-gray-50 transition-colors rounded-xl">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center font-bold">
-                      <Calendar className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <p className="font-bold text-gray-900 text-lg">{month.name}</p>
-                      <p className="text-sm text-gray-500">তৈরি: {new Date(month.createdAt).toLocaleDateString()}</p>
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center gap-4">
-                    {month.isActive ? (
-                      <span className="flex items-center gap-2 text-emerald-600 bg-emerald-50 px-4 py-2 rounded-xl text-sm font-bold border border-emerald-100">
-                        <CheckCircle2 className="w-5 h-5" /> চলমান মাস
-                      </span>
-                    ) : (
-                      <button 
-                        onClick={() => handleActivate(month._id)}
-                        disabled={updatingId === month._id}
-                        className="flex items-center gap-2 text-gray-600 bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-xl text-sm font-bold transition-colors disabled:opacity-50"
-                      >
-                        {updatingId === month._id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clock className="w-4 h-4" />}
-                        অ্যাকটিভ করুন
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+      <Modal open={!!draft} onClose={() => setDraft(null)} title="নতুন মাস">
+        {draft && (
+          <form onSubmit={submit} className="grid gap-4">
+            <Field label="মাসের নাম"><Input required maxLength={40} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
+            <Field label="শুরুর তারিখ"><Input type="date" required value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} /></Field>
+            {data.length > 0 && <Switch label="আগের ব্যালেন্স নিয়ে আসুন" hint="সবার জমা বা বাকি নতুন মাসে যোগ হবে" checked={draft.carry} onChange={(carry) => setDraft({ ...draft, carry })} />}
+            {expiring.length > 0 && (
+              <Notice tone="danger" icon={CalendarRange} title={`${expiring.map((month) => month.name).join(', ')} মুছে যাবে`}>
+                শুধু সর্বশেষ {bn(MONTHS_KEPT)} মাস রাখা হয়। দরকার হলে আগে &quot;আগের মাসগুলো&quot; থেকে প্রিন্ট করে রাখুন।
+              </Notice>
+            )}
+            <Button type="submit" busy={busy === 'start'}>মাস শুরু করুন</Button>
+          </form>
+        )}
+      </Modal>
+      <Confirm value={confirm} onClose={() => setConfirm(null)} />
+    </>
   );
 }

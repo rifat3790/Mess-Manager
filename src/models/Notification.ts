@@ -14,8 +14,14 @@ const NotificationSchema: Schema = new Schema({
   message: { type: String, required: true },
   userId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
   messId: { type: Schema.Types.ObjectId, ref: 'Mess', index: true },
+  /** For a notification sent to one person. */
   isRead: { type: Boolean, default: false },
+  /** For a notification sent to the whole mess: who has read it. */
+  readBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
   createdAt: { type: Date, default: Date.now },
 });
+
+NotificationSchema.index({ userId: 1, createdAt: -1 });
+NotificationSchema.index({ messId: 1, createdAt: -1 });
 
 export default mongoose.models.Notification || mongoose.model<INotification>('Notification', NotificationSchema);

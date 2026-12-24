@@ -22,4 +22,6 @@ const MealRequestSchema: Schema = new Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
+MealRequestSchema.index({ monthId: 1, status: 1, date: 1 });
+
 export default mongoose.models.MealRequest || mongoose.model<IMealRequest>('MealRequest', MealRequestSchema);

@@ -1,60 +1,51 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
-import "./globals.css";
-import { AuthProvider } from "@/context/AuthContext";
-import ToastProvider from "@/providers/ToastProvider";
-import AuthGuard from "@/components/auth/AuthGuard";
-import { AppLayoutWrapper } from "@/components/layout/AppLayoutWrapper";
-import { cn } from "@/lib/utils";
+import type { Metadata, Viewport } from 'next';
+import { Anek_Bangla } from 'next/font/google';
+import './globals.css';
+import { InstallProvider } from '@/components/shell/InstallPrompt';
+import { AppShell } from '@/components/shell/AppShell';
+import { ServiceWorker } from '@/components/shell/ServiceWorker';
+import { AuthProvider } from '@/context/AuthContext';
+import { APP_NAME } from '@/lib/config';
+import { DataProvider } from '@/lib/data';
+import ToastProvider from '@/providers/ToastProvider';
 
-const inter = Inter({ subsets: ["latin"] });
+const anek = Anek_Bangla({ subsets: ['bengali', 'latin'], variable: '--font-anek', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: "Mohakhali Mess Manager",
-  description: "Premium mess management system",
+  title: { default: APP_NAME, template: `%s | ${APP_NAME}` },
+  description: 'মিল, বাজার, জমা আর খরচের হিসাব এক জায়গায়।',
+  applicationName: APP_NAME,
+  appleWebApp: { capable: true, title: 'মেস', statusBarStyle: 'default' },
+  formatDetection: { telephone: false },
+  // This is a private app. Only signed-in members have anything to see.
+  robots: { index: false, follow: false },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = {
+  themeColor: '#ffffff',
+  viewportFit: 'cover',
+  interactiveWidget: 'resizes-content',
+};
+
+/** The browser may offer installation before React has loaded, so keep the event for later. */
+const keepInstallEvent = `addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.installEvent=e;dispatchEvent(new Event('install-ready'))})`;
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="bn" className={anek.variable} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{
-          __html: `
-            // Prevent browser extensions (like FDM) from breaking Next.js hydration
-            const observer = new MutationObserver((mutations) => {
-              mutations.forEach((mutation) => {
-                if (mutation.type === 'attributes' && mutation.attributeName === 'bis_skin_checked') {
-                  mutation.target.removeAttribute('bis_skin_checked');
-                }
-                if (mutation.type === 'childList') {
-                  mutation.addedNodes.forEach(node => {
-                    if (node.nodeType === 1 && node.hasAttribute('bis_skin_checked')) {
-                      node.removeAttribute('bis_skin_checked');
-                    }
-                  });
-                }
-              });
-            });
-            observer.observe(document.documentElement, { attributes: true, childList: true, subtree: true });
-            if (typeof document !== 'undefined') {
-              document.querySelectorAll('[bis_skin_checked]').forEach(el => el.removeAttribute('bis_skin_checked'));
-            }
-          `
-        }} />
+        <script dangerouslySetInnerHTML={{ __html: keepInstallEvent }} />
       </head>
-      <body className={cn(inter.className, "bg-gray-50/50 text-gray-900")} suppressHydrationWarning>
-        <AuthProvider>
-          <ToastProvider />
-          <AuthGuard>
-            <AppLayoutWrapper>
-              {children}
-            </AppLayoutWrapper>
-          </AuthGuard>
-        </AuthProvider>
+      <body suppressHydrationWarning>
+        <DataProvider>
+          <AuthProvider>
+            <InstallProvider>
+              <AppShell>{children}</AppShell>
+            </InstallProvider>
+          </AuthProvider>
+        </DataProvider>
+        <ToastProvider />
+        <ServiceWorker />
       </body>
     </html>
   );

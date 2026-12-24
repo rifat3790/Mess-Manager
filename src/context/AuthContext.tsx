@@ -1,192 +1,83 @@
-"use client";
+'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { clearCache, useData } from '@/lib/data';
+import { loadAuth } from '@/lib/firebase';
+import { clearSession, SignedOutError, syncSession } from '@/lib/session';
+import type { Me } from '@/lib/types';
 
-export interface MongoUser {
-  _id: string;
-  name: string;
-  email: string;
-  role: 'Super Admin' | 'Manager' | 'Member' | 'Pending';
-  messId?: any;
-  messStatus?: 'Active' | 'Suspended';
-  permissions?: {
-    canManageMeals: boolean;
-    canManageExpenses: boolean;
-    canManageDeposits: boolean;
-    canManageNotices: boolean;
-    canManageBazaar: boolean;
-  };
+interface Auth {
+  status: 'loading' | 'guest' | 'ready' | 'error';
+  me: Me | null;
+  error?: string;
+  refresh: () => Promise<unknown>;
+  signOut: () => Promise<void>;
 }
 
-interface AuthContextType {
-  user: User | null;
-  mongoUser: MongoUser | null;
-  loading: boolean;
-  messName: string;
-  settings: any | null;
-  refreshUser: () => Promise<void>;
+const AuthContext = createContext<Auth | null>(null);
+
+export function useAuth() {
+  const auth = useContext(AuthContext);
+  if (!auth) throw new Error('useAuth needs AuthProvider');
+  return auth;
 }
 
-const AuthContext = createContext<AuthContextType>({
-  user: null,
-  mongoUser: null,
-  loading: true,
-  messName: "Mohakhali Mess",
-  settings: null,
-  refreshUser: async () => {}
-});
+/** The signed-in user. Only for pages inside the app shell, where one always exists. */
+export function useMe() {
+  const { me } = useAuth();
+  if (!me) throw new Error('useMe needs a signed-in user');
+  return me;
+}
 
-export const useAuth = () => useContext(AuthContext);
+const UID_KEY = 'mess_uid';
 
-export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [mongoUser, setMongoUser] = useState<MongoUser | null>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = localStorage.getItem('mess_cached_mongo_user');
-        return cached ? JSON.parse(cached) : null;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  });
-  const [loading, setLoading] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return !localStorage.getItem('mess_cached_mongo_user');
-    }
-    return true;
-  });
-  const [messName, setMessName] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('mess_cached_name') || "Mohakhali Mess";
-    }
-    return "Mohakhali Mess";
-  });
-  const [settings, setSettings] = useState<any>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = localStorage.getItem('mess_cached_settings');
-        return cached ? JSON.parse(cached) : null;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  });
-
-  const fetchSettings = async (userId: string) => {
-    try {
-      const { getSettings } = await import('@/app/actions/settingsActions');
-      const res = await getSettings(userId);
-      if (res.success && res.settings) {
-        setSettings(res.settings);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('mess_cached_settings', JSON.stringify(res.settings));
-        }
-        if (res.settings.messName) {
-          setMessName(res.settings.messName);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('mess_cached_name', res.settings.messName);
-          }
-        }
-      } else {
-        setSettings(null);
-        setMessName("Mohakhali Mess");
-      }
-    } catch (err) {
-      console.error("Failed to fetch settings", err);
-    }
-  };
-
-  const refreshUser = async () => {
-    if (auth.currentUser) {
-      try {
-        const res = await fetch(`/api/auth/me?uid=${auth.currentUser.uid}`);
-        if (res.ok) {
-          const data = await res.json();
-          setMongoUser(data.user);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('mess_cached_mongo_user', JSON.stringify(data.user));
-          }
-          if (data.user && data.user._id) {
-            await fetchSettings(data.user._id);
-          }
-        }
-      } catch (err) {
-        console.error("Failed to refresh user:", err);
-      }
-    }
-  };
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const { data: cachedMe, error, mutate } = useData(signedIn === false ? null : 'me');
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      
-      if (currentUser) {
-        try {
-          let res = await fetch(`/api/auth/me?uid=${currentUser.uid}`);
-          
-          // If not found, it might be a new Google Sign-In race condition
-          if (!res.ok && res.status === 404) {
-            // Attempt to create the user just in case
-            await fetch('/api/users', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                firebaseUid: currentUser.uid,
-                name: currentUser.displayName || 'Google User',
-                email: currentUser.email,
-              }),
-            });
-            // Try fetching again
-            res = await fetch(`/api/auth/me?uid=${currentUser.uid}`);
-          }
-
-          if (res.ok) {
-            const data = await res.json();
-            setMongoUser(data.user);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem('mess_cached_mongo_user', JSON.stringify(data.user));
-            }
-            if (data.user && data.user._id) {
-              fetchSettings(data.user._id);
-            }
-          } else {
-            setMongoUser(null);
-            setSettings(null);
-            setMessName("Mohakhali Mess");
-            if (typeof window !== 'undefined') {
-              localStorage.removeItem('mess_cached_mongo_user');
-              localStorage.removeItem('mess_cached_settings');
-              localStorage.removeItem('mess_cached_name');
-            }
-          }
-        } catch (err) {
-          console.error("Failed to fetch mongo user", err);
+    let stop = () => {};
+    let cancelled = false;
+    loadAuth().then(({ auth, sdk }) => {
+      if (cancelled) return;
+      stop = sdk.onIdTokenChanged(auth, (user) => {
+        if (!user) {
+          clearCache();
+          setSignedIn(false);
+          return;
         }
-      } else {
-        setMongoUser(null);
-        setSettings(null);
-        setMessName("Mohakhali Mess");
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('mess_cached_mongo_user');
-          localStorage.removeItem('mess_cached_settings');
-          localStorage.removeItem('mess_cached_name');
-        }
-      }
-      
-      setLoading(false);
+        // Someone else logged in on this device: never show them the previous person's data.
+        const previous = localStorage.getItem(UID_KEY);
+        if (previous !== user.uid) clearCache();
+        localStorage.setItem(UID_KEY, user.uid);
+        setSignedIn(true);
+      });
     });
-
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+      stop();
+    };
   }, []);
 
-  return (
-    <AuthContext.Provider value={{ user, mongoUser, loading, messName, settings, refreshUser }}>
-      {children}
-    </AuthContext.Provider>
-  );
-};
+  const signOut = useCallback(async () => {
+    const { auth, sdk } = await loadAuth();
+    await clearSession();
+    clearCache();
+    await sdk.signOut(auth);
+    window.location.replace('/login');
+  }, []);
+
+  const refresh = useCallback(async () => {
+    await syncSession();
+    return mutate();
+  }, [mutate]);
+
+  const value = useMemo<Auth>(() => {
+    const guest = signedIn === false || error instanceof SignedOutError;
+    const me = guest ? null : (cachedMe ?? null);
+    const status = guest ? 'guest' : me ? 'ready' : error ? 'error' : 'loading';
+    return { status, me, error: error?.message, refresh, signOut };
+  }, [signedIn, cachedMe, error, refresh, signOut]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}

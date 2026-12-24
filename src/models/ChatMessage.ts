@@ -20,4 +20,6 @@ const ChatMessageSchema: Schema = new Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
+ChatMessageSchema.index({ messId: 1, isGroup: 1, createdAt: -1 });
+
 export default mongoose.models.ChatMessage || mongoose.model<IChatMessage>('ChatMessage', ChatMessageSchema);

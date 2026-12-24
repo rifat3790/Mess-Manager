@@ -1,44 +1,23 @@
-"use client";
+'use client';
 
 import { Toaster } from 'react-hot-toast';
 
+const icon = (primary: string) => ({ iconTheme: { primary, secondary: '#fff' } });
+
 export default function ToastProvider() {
   return (
-    <Toaster 
-      position="top-center" 
+    <Toaster
+      position="top-center"
+      containerStyle={{ top: 'calc(1rem + env(safe-area-inset-top))' }}
       toastOptions={{
-        duration: 4000,
+        duration: 3000,
         style: {
-          background: '#fff',
-          color: '#363636',
-          boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
-          borderRadius: '1rem',
-          padding: '16px 24px',
-          fontWeight: '600',
+          background: '#071f19', color: '#fff', borderRadius: '0.75rem', padding: '10px 14px', fontWeight: 500,
+          boxShadow: '0 16px 48px -12px rgb(7 31 25 / 0.35)',
         },
-        success: {
-          iconTheme: {
-            primary: '#10b981',
-            secondary: '#fff',
-          },
-          style: {
-            border: '1px solid #10b981',
-            color: '#065f46',
-            background: '#ecfdf5',
-          },
-        },
-        error: {
-          iconTheme: {
-            primary: '#ef4444',
-            secondary: '#fff',
-          },
-          style: {
-            border: '1px solid #ef4444',
-            color: '#991b1b',
-            background: '#fef2f2',
-          },
-        },
-      }} 
+        success: icon('#16805f'),
+        error: { ...icon('#d14335'), duration: 5000 },
+      }}
     />
   );
 }

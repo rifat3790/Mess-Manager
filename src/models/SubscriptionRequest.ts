@@ -40,4 +40,6 @@ const SubscriptionRequestSchema: Schema = new Schema({
   approvedAt: { type: Date }
 });
 
+SubscriptionRequestSchema.index({ messId: 1, createdAt: -1 });
+
 export default mongoose.models.SubscriptionRequest || mongoose.model<ISubscriptionRequest>('SubscriptionRequest', SubscriptionRequestSchema);
