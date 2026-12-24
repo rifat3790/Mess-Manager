@@ -57,6 +57,56 @@ async function page(event, url) {
 
 /* Notifications. These arrive even when the app is closed. */
 
+const RING_EVERY_MS = 4500;
+const RING_MS = 36_000;
+const ANSWER_MS = 400;
+/* Calls whose notification was touched or swiped away. */
+const silenced = new Set();
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Asks an open page whether it makes the sound itself. It cannot before the person has touched it. */
+function alertsItself(client) {
+  const { port1, port2 } = new MessageChannel();
+  const answer = new Promise((resolve) => (port1.onmessage = ({ data }) => resolve(data === true)));
+  client.postMessage({ type: 'push' }, [port2]);
+  return Promise.race([answer, pause(ANSWER_MS).then(() => false)]);
+}
+
+function show(message, quiet) {
+  return self.registration.showNotification(message.title || 'Mess Manager', {
+    body: message.body,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
+    tag: message.tag,
+    renotify: Boolean(message.tag),
+    data: { url: message.url || '/', call: Boolean(message.call) },
+    timestamp: Date.now(),
+    ...(quiet ? { silent: true } : { silent: false, vibrate: message.call ? [500, 250, 500, 250, 500, 250, 500] : [200, 100, 200] }),
+    requireInteraction: Boolean(message.call),
+  });
+}
+
+/** One notification sounds once. A call shows it again and again, so that the phone keeps ringing. */
+async function keepRinging(message) {
+  if (!('renotify' in Notification.prototype)) return;
+  const until = Date.now() + RING_MS;
+  while (Date.now() + RING_EVERY_MS < until) {
+    await pause(RING_EVERY_MS);
+    // null: the server cannot tell, for example because the session has ended.
+    const ringing = await fetch('/api/call', { cache: 'no-store' })
+      .then(async (response) => (response.ok ? (await response.json()).ringing?._id ?? '' : null))
+      .catch(() => null);
+    const [current] = await self.registration.getNotifications({ tag: message.tag });
+    // Answered, swiped away, or already replaced by "Missed audio call".
+    if (silenced.has(message.tag) || !current?.data?.call) return;
+    if (ringing !== null && `call-${ringing}` !== message.tag) return current.close();
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // An open page rings by itself.
+    if (windows.some((client) => client.visibilityState === 'visible')) return;
+    await show(message, false);
+  }
+}
+
 self.addEventListener('push', (event) => {
   let message = {};
   try {
@@ -68,25 +118,20 @@ self.addEventListener('push', (event) => {
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const open = windows.some((client) => client.visibilityState === 'visible');
-      windows.forEach((client) => client.postMessage({ type: 'push' }));
-      await self.registration.showNotification(message.title || 'Mess Manager', {
-        body: message.body,
-        icon: '/icons/icon-192.png',
-        badge: '/icons/badge-96.png',
-        tag: message.tag,
-        renotify: Boolean(message.tag),
-        data: { url: message.url || '/' },
-        timestamp: Date.now(),
-        // An open app plays its own sound.
-        ...(open ? { silent: true } : { vibrate: message.call ? [500, 250, 500, 250, 500, 250, 500] : [90, 50, 90] }),
-        requireInteraction: Boolean(message.call),
-      });
+      const handled = (await Promise.all(windows.map(alertsItself))).includes(true);
+      // The test must always be heard.
+      await show(message, handled && !message.tag?.startsWith('test'));
       if (self.navigator.setAppBadge && !open) await self.navigator.setAppBadge().catch(() => {});
+      if (message.call && !open) await keepRinging(message);
     })(),
   );
 });
 
+const silence = ({ notification }) => notification.data?.call && silenced.add(notification.tag);
+self.addEventListener('notificationclose', silence);
+
 self.addEventListener('notificationclick', (event) => {
+  silence(event);
   event.notification.close();
   const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
   event.waitUntil(

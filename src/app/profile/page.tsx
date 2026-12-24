@@ -69,7 +69,7 @@ export default function ProfilePage() {
           <h2 className="text-base">{t`Notifications`}</h2>
           <PushSwitch />
           <div className="border-t border-line">
-            <Switch label={t`Sound`} hint={t`A soft bell while the app is open`} checked={sound} onChange={(value) => { set('sound', value); if (value) chime(); }} />
+            <Switch label={t`Sound and vibration`} hint={t`While the app is open. When it is closed, the phone's own settings decide.`} checked={sound} onChange={(value) => { set('sound', value); if (value) chime(); }} />
           </div>
         </Card>
 
@@ -103,7 +103,12 @@ function PushSwitch() {
         label={t`On this device`} hint={state ? help[state] : ' '} checked={state === 'on'} disabled={busy === 'push' || (state !== 'on' && state !== 'off')}
         onChange={async (value) => { await act('push', value ? enablePush : disablePush, value ? t`Notifications are on` : t`Notifications are off`); await check(); }}
       />
-      {state === 'on' && <Button size="sm" variant="secondary" icon={BellRing} busy={busy === 'test'} className="mb-3" onClick={() => act('test', testPush, t`Sent. If it does not appear, allow notifications for this browser in the phone or computer settings and turn off Do not disturb.`)}>{t`Send a test`}</Button>}
+      {state === 'on' && (
+        <div className="mb-3 space-y-2">
+          <Button size="sm" variant="secondary" icon={BellRing} busy={busy === 'test'} onClick={() => act('test', testPush, t`Sent. If it does not appear, allow notifications for this browser in the phone or computer settings and turn off Do not disturb.`)}>{t`Send a test`}</Button>
+          <p className="text-sm text-muted">{t`No sound or vibration? Open the phone's settings, then Apps, this app or your browser, Notifications, and allow both.`}</p>
+        </div>
+      )}
     </>
   );
 }

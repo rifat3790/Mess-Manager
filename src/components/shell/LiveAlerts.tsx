@@ -12,7 +12,7 @@ import { useAct, useData } from '@/lib/data';
 import { GROUP, isViewing, roomOf } from '@/lib/messages';
 import { t, translate } from '@/lib/i18n';
 import { enablePush, pushState, refreshPush } from '@/lib/push';
-import { chime, unlockSound } from '@/lib/sound';
+import { alertsHere, chime, unlockSound } from '@/lib/sound';
 import { useLive } from '@/lib/use-live';
 import type { ChatMessage, Live } from '@/lib/types';
 
@@ -61,8 +61,9 @@ export function LiveAlerts() {
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const receive = ({ data }: MessageEvent) => {
+    const receive = ({ data, ports }: MessageEvent) => {
       if (data?.type === 'push') {
+        ports[0]?.postMessage(alertsHere());
         void mutate('live');
         void checkCalls();
       }

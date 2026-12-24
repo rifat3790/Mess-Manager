@@ -640,8 +640,6 @@ export const BANGLA: Record<string, string> = {
   'Dark': 'ডার্ক',
   'Same as device': 'ডিভাইসের মতো',
   'Saved with your account, for all your devices.': 'আপনার অ্যাকাউন্টে সেভ থাকে, সব ডিভাইসে একই থাকবে।',
-  'Sound': 'শব্দ',
-  'A soft bell while the app is open': 'অ্যাপ খোলা থাকলে হালকা ঘণ্টা বাজবে',
   'Account': 'অ্যাকাউন্ট',
   'Send a link to change my password': 'পাসওয়ার্ড বদলানোর লিংক পাঠান',
   'This browser cannot receive notifications.': 'এই ব্রাউজারে নোটিফিকেশন আসবে না।',
@@ -1042,4 +1040,7 @@ export const BANGLA: Record<string, string> = {
   'Deposit: {0}': 'জমা: {0}',
   'Page {0}': 'পৃষ্ঠা {0}',
   '+ gets money back, − still has to pay.': '+ মানে টাকা ফেরত পাবেন, − মানে এখনো দিতে হবে।',
+  'Sound and vibration': 'শব্দ আর ভাইব্রেশন',
+  'While the app is open. When it is closed, the phone\'s own settings decide.': 'অ্যাপ খোলা থাকলে। বন্ধ থাকলে ফোনের নিজের সেটিংস অনুযায়ী হবে।',
+  'No sound or vibration? Open the phone\'s settings, then Apps, this app or your browser, Notifications, and allow both.': 'শব্দ বা ভাইব্রেশন হচ্ছে না? ফোনের সেটিংস থেকে অ্যাপস, এই অ্যাপ বা আপনার ব্রাউজার, নোটিফিকেশনে গিয়ে দুটোই চালু করুন।',
 };

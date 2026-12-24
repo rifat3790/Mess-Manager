@@ -16,9 +16,21 @@ export function unlockSound() {
   };
 }
 
-/** Two soft bell notes, made here so that there is no sound file to download. */
+/** Whether this page takes care of alerts itself. If not, the notification of the phone has to be heard. */
+export const alertsHere = () => document.visibilityState === 'visible' && (!soundIsOn() || context?.state === 'running');
+
+/** A bell and a short vibration. */
 export function chime() {
-  if (!soundIsOn() || !context || context.state !== 'running') return;
+  if (!soundIsOn()) return;
+  if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.([90, 50, 90]);
+  if (context?.state === 'running') return bell(context);
+  // A phone pauses the sound of an app that was in the background.
+  const asked = Date.now();
+  void context?.resume().then(() => context && Date.now() - asked < 1000 && bell(context)).catch(() => {});
+}
+
+/** Two soft notes, made here so that there is no sound file to download. */
+function bell(context: AudioContext) {
   const start = context.currentTime + 0.02;
   for (const [index, note] of [783.99, 1174.66].entries()) {
     // A quieter octave above gives each note its bell-like edge.
