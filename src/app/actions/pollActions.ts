@@ -51,13 +51,15 @@ const ownPoll = (actor: MessActor, pollId: string) => ({
 export async function closePoll(pollId: string) {
   return run(async (actor) => {
     requireMess(actor);
-    await Poll.updateOne(ownPoll(actor, pollId), { closed: true });
+    const poll = await Poll.findOneAndUpdate({ ...ownPoll(actor, pollId), closed: false }, { closed: true });
+    if (poll) await notify('Poll closed', poll.question, { messId: actor.mess.id });
   });
 }
 
 export async function deletePoll(pollId: string) {
   return run(async (actor) => {
     requireMess(actor);
-    await Poll.deleteOne(ownPoll(actor, pollId));
+    const poll = await Poll.findOneAndDelete(ownPoll(actor, pollId));
+    if (poll) await notify('Poll deleted', poll.question, { messId: actor.mess.id });
   });
 }

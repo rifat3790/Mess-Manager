@@ -13,7 +13,14 @@ import { dayKey, formatDate } from '@/lib/dates';
 import { num, isManager } from '@/lib/format';
 import { getLanguage, t } from '@/lib/i18n';
 
-const suggestName = () => new Intl.DateTimeFormat(getLanguage() === 'bn' ? 'bn-BD' : 'en-GB', { timeZone: 'Asia/Dhaka', month: 'long', year: 'numeric' }).format();
+/** The name of this month, with a number when a month was already started under it. */
+function suggestName(taken: string[]) {
+  const name = new Intl.DateTimeFormat(getLanguage() === 'bn' ? 'bn-BD' : 'en-GB', { timeZone: 'Asia/Dhaka', month: 'long', year: 'numeric' }).format();
+  let count = 1;
+  const next = () => (count === 1 ? name : `${name} (${num(count)})`);
+  while (taken.includes(next())) count += 1;
+  return next();
+}
 
 export default function MonthsPage() {
   const me = useMe();
@@ -35,7 +42,7 @@ export default function MonthsPage() {
   return (
     <>
       <PageHeader title={t`Months`} hint={t`New meals, deposits and expenses go to the active month`}>
-        <Button icon={Plus} onClick={() => setDraft({ name: suggestName(), date: dayKey(), carry: data.length > 0 })}>{t`Start a new month`}</Button>
+        <Button icon={Plus} onClick={() => setDraft({ name: suggestName(data.map((month) => month.name)), date: dayKey(), carry: data.length > 0 })}>{t`Start a new month`}</Button>
       </PageHeader>
       <Card order={0}>
         {data.length === 0 && <Empty icon={CalendarRange} title={t`No months yet`}>{t`Start the first month to begin keeping accounts.`}</Empty>}

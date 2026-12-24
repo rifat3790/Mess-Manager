@@ -49,16 +49,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         // Someone else logged in on this device: never show them the previous person's data.
         const previous = localStorage.getItem(UID_KEY);
-        if (previous !== user.uid) clearCache();
+        // Without a previous person there is nothing to hide. After a very quick login the new data may already be here.
+        const changed = previous !== null && previous !== user.uid;
+        if (changed) clearCache();
         localStorage.setItem(UID_KEY, user.uid);
         setSignedIn(true);
+        if (changed) void mutate().catch(() => {});
       });
     });
     return () => {
       cancelled = true;
       stop();
     };
-  }, []);
+  }, [mutate]);
 
   const signOut = useCallback(async () => {
     const { auth, sdk } = await loadAuth();

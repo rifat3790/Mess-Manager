@@ -73,7 +73,12 @@ export async function setBazaarStatus(scheduleId: string, status: 'Approved' | '
 export async function deleteBazaar(scheduleId: string) {
   return run(async (actor) => {
     requirePermission(actor, 'canManageBazaar');
-    await BazaarSchedule.deleteOne({ _id: id(scheduleId), monthId: { $in: await ownMonths(actor) } });
+    const deleted = await BazaarSchedule.findOneAndDelete({ _id: id(scheduleId), monthId: { $in: await ownMonths(actor) } });
+    if (!deleted) return;
+    await notify('Bazaar date removed', `Your bazaar date from ${formatDay(deleted.fromDate)} to ${formatDay(deleted.toDate)} was removed.`, {
+      userId: String(deleted.userId),
+      messId: actor.mess.id,
+    });
   });
 }
 
@@ -120,13 +125,16 @@ export async function addChecklistItem(item: string) {
 export async function toggleChecklistItem(itemId: string, isCompleted: boolean) {
   return run(async (actor) => {
     requireMess(actor);
-    await BazaarChecklist.updateOne({ _id: id(itemId), messId: actor.mess.id }, { isCompleted: isCompleted === true });
+    const done = isCompleted === true;
+    const before = await BazaarChecklist.findOneAndUpdate({ _id: id(itemId), messId: actor.mess.id }, { isCompleted: done });
+    if (done && before && !before.isCompleted) await notify('Shopping list', `${actor.name} bought "${before.item}".`, { messId: actor.mess.id });
   });
 }
 
 export async function deleteChecklistItem(itemId: string) {
   return run(async (actor) => {
     requirePermission(actor, 'canManageBazaar');
-    await BazaarChecklist.deleteOne({ _id: id(itemId), messId: actor.mess.id });
+    const deleted = await BazaarChecklist.findOneAndDelete({ _id: id(itemId), messId: actor.mess.id });
+    if (deleted) await notify('Shopping list', `${actor.name} removed "${deleted.item}".`, { messId: actor.mess.id });
   });
 }

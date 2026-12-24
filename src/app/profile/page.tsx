@@ -11,7 +11,7 @@ import { useAct } from '@/lib/data';
 import { loadAuth } from '@/lib/firebase';
 import { ROLE_LABEL } from '@/lib/format';
 import { LANGUAGES, t } from '@/lib/i18n';
-import { disablePush, enablePush, pushState, type PushState, testPush } from '@/lib/push';
+import { enablePush, pushState, type PushState, testPush, turnOffPush } from '@/lib/push';
 import { chime } from '@/lib/sound';
 
 export default function ProfilePage() {
@@ -101,7 +101,7 @@ function PushSwitch() {
     <>
       <Switch
         label={t`On this device`} hint={state ? help[state] : ' '} checked={state === 'on'} disabled={busy === 'push' || (state !== 'on' && state !== 'off')}
-        onChange={async (value) => { await act('push', value ? enablePush : disablePush, value ? t`Notifications are on` : t`Notifications are off`); await check(); }}
+        onChange={async (value) => { await act('push', value ? enablePush : turnOffPush, value ? t`Notifications are on` : t`Notifications are off`); await check(); }}
       />
       {state === 'on' && (
         <div className="mb-3 space-y-2">

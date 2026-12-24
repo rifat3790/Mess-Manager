@@ -45,7 +45,8 @@ export async function answerMealRequest(requestId: string, approve: boolean) {
   return run(async (actor) => {
     requirePermission(actor, 'canManageMeals');
     requireSubscription(actor);
-    const monthIds = await Month.find({ messId: actor.mess.id }).distinct('_id');
+    // Only the active month: the balances of an older one may already have been brought forward.
+    const monthIds = await Month.find({ messId: actor.mess.id, isActive: true }).distinct('_id');
     // Changing the status first means two managers cannot approve the same request twice.
     const request = await MealRequest.findOneAndUpdate(
       { _id: id(requestId), monthId: { $in: monthIds }, status: 'Pending' },

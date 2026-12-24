@@ -2,6 +2,7 @@
 
 import type { Language } from '@/lib/i18n';
 import PushDevice from '@/models/PushDevice';
+import { touch } from '@/server/platform';
 import { push, pushKeys } from '@/server/push';
 import { oneOf, run } from '@/server/run';
 import { AppError } from '@/server/session';
@@ -21,7 +22,7 @@ export async function saveDevice(input: { endpoint: string; keys: { p256dh: stri
     if (!url || url.protocol !== 'https:' || !SERVICES.test(url.hostname) || typeof p256dh !== 'string' || typeof auth !== 'string') {
       throw new AppError('This browser is not supported.');
     }
-    await PushDevice.updateOne(
+    const { upsertedCount } = await PushDevice.updateOne(
       { endpoint: url.href },
       { $set: { userId: actor.id, keys: { p256dh, auth }, language: oneOf(language, ['en', 'bn'] as const), createdAt: new Date() } },
       { upsert: true },
@@ -29,12 +30,16 @@ export async function saveDevice(input: { endpoint: string; keys: { p256dh: stri
     // Not distinct(): it ignores skip and would name every device.
     const extra = await PushDevice.find({ userId: actor.id }).sort({ createdAt: -1 }).skip(MAX_DEVICES).select('_id').lean();
     if (extra.length) await PushDevice.deleteMany({ _id: { $in: extra.map((row) => row._id) } });
+    // The manager sees who can be reached.
+    if (upsertedCount && actor.mess) await touch(actor.mess.id);
+    return { key: (await pushKeys()).publicKey };
   }, null);
 }
 
 export async function removeDevice(endpoint: string) {
   return run(async (actor) => {
     await PushDevice.deleteOne({ endpoint: String(endpoint), userId: actor.id });
+    if (actor.mess) await touch(actor.mess.id);
   }, null);
 }
 
