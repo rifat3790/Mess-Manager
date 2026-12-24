@@ -20,6 +20,9 @@ export async function setMessStatus(messId: string, status: 'Active' | 'Suspende
     const mess = await Mess.findByIdAndUpdate(id(messId), { status: next });
     if (!mess) throw new AppError('This mess could not be found.');
     await touch(mess._id);
+    const target = { messId: String(mess._id) };
+    if (next === 'Active') await notify('Mess reopened', 'You can use the app again.', target, '/');
+    else await notify('Mess suspended', 'Contact support to open it again.', target, '/');
     await log(actor, next === 'Active' ? 'Mess reopened' : 'Mess suspended', mess.name);
   });
 }
@@ -40,6 +43,7 @@ export async function setUserRole(userId: string, role: Role) {
     user.role = next;
     await user.save();
     if (user.messId) await touch(user.messId);
+    await notify('Role changed', 'The admin changed your role.', { userId: String(user._id) }, '/');
     await log(actor, 'Role changed', `${user.name}: ${next}`);
   });
 }

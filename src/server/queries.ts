@@ -1,5 +1,5 @@
 import 'server-only';
-import { Types } from 'mongoose';
+import { type ClientSession, Types } from 'mongoose';
 import type * as T from '@/lib/types';
 import { addDays, dayKey, dayRange } from '@/lib/dates';
 import BazaarChecklist from '@/models/BazaarChecklist';
@@ -17,6 +17,7 @@ import Month from '@/models/Month';
 import Notice from '@/models/Notice';
 import Notification from '@/models/Notification';
 import Poll from '@/models/Poll';
+import PushDevice from '@/models/PushDevice';
 import SubscriptionRequest from '@/models/SubscriptionRequest';
 import User from '@/models/User';
 import { adminQueries } from './admin-queries';
@@ -50,14 +51,19 @@ export const activeMonth = (messId: string) =>
 const activeUsers = (messId: string) =>
   User.find({ messId, role: { $ne: 'Pending' } }).select('name role photoURL').sort({ name: 1 }).lean<any[]>();
 
-async function monthRows(messId: string, month: any) {
+async function monthRows(messId: string, month: any, session: ClientSession | null = null) {
   const where = { monthId: month._id };
-  const [users, meals, expenses, deposits] = await Promise.all([
-    activeUsers(messId),
-    Meal.find(where).select('userId mealCount date breakfast lunch dinner').lean<any[]>(),
-    Expense.find(where).select('type amount userId sharedBetween date description').lean<any[]>(),
-    Deposit.find(where).select('userId amount date').lean<any[]>(),
-  ]);
+  const load = [
+    () => activeUsers(messId).session(session),
+    () => Meal.find(where).select('userId mealCount date breakfast lunch dinner').session(session).lean<any[]>(),
+    () => Expense.find(where).select('type amount userId sharedBetween date description').session(session).lean<any[]>(),
+    () => Deposit.find(where).select('userId amount date').session(session).lean<any[]>(),
+  ];
+  const rows: any[][] = [];
+  // A transaction takes one command at a time.
+  if (session) for (const next of load) rows.push(await next());
+  else rows.push(...(await Promise.all(load.map((next) => next()))));
+  const [users, meals, expenses, deposits] = rows;
   return { month, users, meals, expenses, deposits };
 }
 type MonthRows = Awaited<ReturnType<typeof monthRows>>;
@@ -84,9 +90,9 @@ const reportOf = (rows: MonthRows) => buildReport(rows.month, rows.users, rows.m
 const daysOf = (rows: MonthRows, userId: string) => buildDays(rows.month, rows.meals, rows.expenses, rows.deposits, userId);
 
 /** Always read fresh, because changes to the accounts depend on it. */
-export async function monthReport(messId: string): Promise<T.MonthReport | null> {
-  const month = await activeMonth(messId);
-  return month ? reportOf(await monthRows(messId, month)) : null;
+export async function monthReport(messId: string, session: ClientSession): Promise<T.MonthReport | null> {
+  const month = await activeMonth(messId).session(session);
+  return month ? reportOf(await monthRows(messId, month, session)) : null;
 }
 
 async function me(actor: Actor) {
@@ -273,7 +279,8 @@ async function members(actor: Actor) {
     .select('name email role photoURL permissions')
     .sort({ name: 1 })
     .lean<any[]>();
-  return rows.map((row) => ({ ...row, permissions: toPermissions(row.permissions) }));
+  const reached = canSeePending ? new Set((await PushDevice.find({ userId: { $in: rows.map((row) => row._id) } }).distinct('userId')).map(String)) : null;
+  return rows.map((row) => ({ ...row, permissions: toPermissions(row.permissions), ...(reached ? { reachable: reached.has(String(row._id)) } : {}) }));
 }
 
 async function months(actor: Actor) {
@@ -331,6 +338,10 @@ async function daybook(actor: Actor): Promise<T.Daybook | null> {
   if (!month) return null;
   const { users, meals, expenses: spent, deposits } = await sharedRows(actor, month);
   const names = new Map(users.map((user) => [String(user._id), user.name as string]));
+  // Someone who left the mess keeps their name in the entries of this month.
+  const owners = [...spent.flatMap((row) => [row.userId, ...(row.sharedBetween ?? [])]), ...deposits.map((row) => row.userId), ...meals.map((row) => row.userId)];
+  const left = [...new Set(owners.filter(Boolean).map(String))].filter((userId) => !names.has(userId));
+  if (left.length) for (const user of await User.find({ _id: { $in: left } }).select('name').lean<any[]>()) names.set(String(user._id), user.name);
   const nameOf = (userId: unknown) => names.get(String(userId)) ?? 'Former member';
   const line = (row: any, kind: T.DaybookKind, amount: number, people: unknown[], text = ''): T.DaybookLine =>
     ({ day: dayKey(row.date), kind, text, people: people.map(nameOf), amount });

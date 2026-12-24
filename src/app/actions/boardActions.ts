@@ -20,6 +20,7 @@ export async function saveNotice(title: string, content: string, noticeId?: stri
     if (noticeId) {
       const updated = await Notice.findOneAndUpdate({ _id: id(noticeId), messId: actor.mess.id }, values);
       if (!updated) throw new AppError('This notice could not be found.');
+      await notify('Notice changed', values.title, { messId: actor.mess.id });
       return;
     }
     await Notice.create({ ...values, createdBy: actor.id, messId: actor.mess.id });
@@ -30,7 +31,8 @@ export async function saveNotice(title: string, content: string, noticeId?: stri
 export async function deleteNotice(noticeId: string) {
   return run(async (actor) => {
     requirePermission(actor, 'canManageNotices');
-    await Notice.deleteOne({ _id: id(noticeId), messId: actor.mess.id });
+    const deleted = await Notice.findOneAndDelete({ _id: id(noticeId), messId: actor.mess.id });
+    if (deleted) await notify('Notice deleted', deleted.title, { messId: actor.mess.id });
   });
 }
 
@@ -85,13 +87,15 @@ export async function saveContact(input: { _id?: string; designation: string; na
     if (!/^\+?[\d\s-]{6,20}$/.test(values.phone)) throw new AppError('Enter a valid phone number.');
     if (input._id) await Contact.updateOne({ _id: id(input._id), messId: actor.mess.id }, values);
     else await Contact.create({ ...values, messId: actor.mess.id });
+    await notify('Important number saved', `${values.designation}: ${values.name}, ${values.phone}`, { messId: actor.mess.id });
   });
 }
 
 export async function deleteContact(contactId: string) {
   return run(async (actor) => {
     requirePermission(actor, 'canManageDeposits');
-    await Contact.deleteOne({ _id: id(contactId), messId: actor.mess.id });
+    const deleted = await Contact.findOneAndDelete({ _id: id(contactId), messId: actor.mess.id });
+    if (deleted) await notify('Important number deleted', `${deleted.designation}: ${deleted.name}`, { messId: actor.mess.id });
   });
 }
 

@@ -98,7 +98,9 @@ export async function updateMess(changes: { name?: string; mealCutoff?: string; 
       const value = changes?.visibleTabs?.[tab];
       if (typeof value === 'boolean') set[`visibleTabs.${tab}`] = value;
     }
+    if (!Object.keys(set).length) return;
     await Mess.updateOne({ _id: actor.mess.id }, { $set: set });
+    await notify('Mess settings changed', 'The manager changed the settings of the mess.', { messId: actor.mess.id });
   });
 }
 
@@ -124,8 +126,10 @@ export async function deleteMess(confirmation: string) {
       SubscriptionLog.deleteMany({ messId }),
     ]);
     await Month.deleteMany({ messId });
+    const people = await User.find({ messId, _id: { $ne: actor.id } }).select('_id').lean();
     await User.updateMany({ messId, role: { $ne: 'Super Admin' } }, { $unset: { messId: '', permissions: '' }, $set: { role: 'Pending' } });
     await User.updateMany({ messId }, { $unset: { messId: '' } });
     await Mess.deleteOne({ _id: messId });
+    await Promise.all(people.map((person) => notify('Mess deleted', `${actor.mess.name} was deleted by the manager.`, { userId: String(person._id) }, '/')));
   });
 }

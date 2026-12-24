@@ -3,6 +3,9 @@ import { getLanguage, t } from './i18n';
 
 export type PushState = 'unsupported' | 'install-first' | 'blocked' | 'off' | 'on';
 
+/** Set when someone turns notifications off themselves. Then the app does not turn them on again. */
+const OFF_KEY = 'push_off';
+
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isApple = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 
@@ -23,6 +26,11 @@ const save = (device: PushSubscription) => {
 /** Must run from a click, or the browser will not ask for permission. */
 export async function enablePush() {
   if ((await Notification.requestPermission()) !== 'granted') return { success: false as const, error: t`Notifications were not allowed.` };
+  localStorage.removeItem(OFF_KEY);
+  return register();
+}
+
+async function register() {
   const result = await getPushKey();
   if (!result.success) return result;
   const registration = await navigator.serviceWorker.ready;
@@ -47,13 +55,48 @@ export async function testPush() {
   return second;
 }
 
-/** Keeps the server's copy current: the browser may renew the address, and the language may change. */
-export async function refreshPush() {
-  if (!supported() || Notification.permission !== 'granted') return;
-  const device = await subscription();
-  if (device) await save(device);
+const keyOf = (device: PushSubscription) => {
+  const key = device.options.applicationServerKey;
+  return key && btoa(String.fromCharCode(...new Uint8Array(key))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+/**
+ * Runs whenever the app opens. Someone who once allowed notifications keeps getting them: after a new
+ * login, when the browser has dropped or renewed the address, and when the keys have changed.
+ */
+export async function keepPush() {
+  for (const wait of [0, 5000, 30_000]) {
+    await new Promise((done) => setTimeout(done, wait));
+    try {
+      return await refreshPush();
+    } catch {
+      // The service of the browser does not answer every time.
+    }
+  }
 }
 
+async function refreshPush() {
+  if (!supported() || Notification.permission !== 'granted' || localStorage.getItem(OFF_KEY)) return;
+  const device = await subscription();
+  const renew = async () => {
+    const result = await register();
+    if (!result.success) throw new Error(result.error);
+  };
+  if (!device) return renew();
+  const saved = await save(device);
+  if (!saved.success) throw new Error(saved.error);
+  const key = keyOf(device);
+  if (!key || key === saved.key) return;
+  await device.unsubscribe();
+  await renew();
+}
+
+export async function turnOffPush() {
+  localStorage.setItem(OFF_KEY, '1');
+  return disablePush();
+}
+
+/** Forgets this device, for example when someone logs out. */
 export async function disablePush() {
   const device = supported() ? await subscription() : null;
   if (!device) return { success: true as const };

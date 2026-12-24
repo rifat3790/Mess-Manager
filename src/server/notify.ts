@@ -20,11 +20,11 @@ interface Target {
 /** The page that shows what a notification is about. */
 const PAGES: Record<string, string> = {
   'Bazaar date request': '/bazaar', 'Bazaar duty': '/bazaar', 'Bazaar list ready': '/bazaar', 'Shopping list': '/',
-  'New notice': '/notice', "Today's menu": '/', 'New poll': '/polls',
+  'Bazaar date removed': '/bazaar', 'New notice': '/notice', 'Notice changed': '/notice', 'Notice deleted': '/notice', 'Poll closed': '/polls', 'Poll deleted': '/polls', "Today's menu": '/', 'New poll': '/polls',
   'Meal request': '/', 'Meal request approved': '/', 'Meal request rejected': '/', 'Meals added': '/', 'Meals changed': '/',
   'New expense': '/ledger', 'Expense changed': '/ledger', 'Money deposited': '/ledger', 'Deposit changed': '/ledger',
-  'Meals deleted': '/ledger', 'Expenses deleted': '/ledger', 'Deposits deleted': '/ledger',
-  'Request to join': '/members', 'Member removed': '/members', 'New manager': '/members', 'Permissions changed': '/',
+  'Meals deleted': '/ledger', 'Expenses deleted': '/ledger', 'Deposits deleted': '/ledger', 'Balance settled': '/ledger',
+  'Request to join': '/members', 'New member': '/members', 'Member removed': '/members', 'New manager': '/members', 'Permissions changed': '/',
   'Subscription active': '/subscription', 'Payment rejected': '/subscription', 'Message from support': '/support',
   'New payment': '/admin/payments', 'New mess': '/admin/messes', 'New sign-up': '/admin/users',
 };

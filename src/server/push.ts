@@ -47,15 +47,22 @@ export async function push(userIds: string[], message: PushMessage) {
       devices.map(async (device) => {
         const language = device.language as Language;
         const payload = { ...message, title: translate(message.title, language), body: translate(message.body, language) };
+        const send = () => webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys! }, JSON.stringify(payload), {
+          vapidDetails: { subject: `mailto:${SUPPORT_EMAIL}`, publicKey, privateKey }, TTL: message.call ? 40 : 4 * 86_400, urgency: 'high', timeout: 8000,
+        });
+        const codeOf = (error: unknown) => (error as { statusCode?: number }).statusCode ?? 0;
         try {
-          await webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys! }, JSON.stringify(payload), {
-            vapidDetails: { subject: `mailto:${SUPPORT_EMAIL}`, publicKey, privateKey }, TTL: message.call ? 40 : 86_400, urgency: 'high', timeout: 8000,
+          await send().catch(async (error) => {
+            // The service of the browser was busy or not reachable for a moment.
+            if (codeOf(error) && codeOf(error) !== 429 && codeOf(error) < 500) throw error;
+            await new Promise((done) => setTimeout(done, 700));
+            await send();
           });
           sent += 1;
         } catch (error) {
-          // The person uninstalled the app or turned notifications off.
-          if ([404, 410].includes((error as { statusCode?: number }).statusCode ?? 0)) gone.push(device._id);
-          else console.error('Push failed', (error as Error).message);
+          // The app was uninstalled, notifications were turned off, or the address belongs to other keys. The app registers again when it opens.
+          if ([401, 403, 404, 410].includes(codeOf(error))) gone.push(device._id);
+          else console.error('Push failed', codeOf(error), (error as Error).message);
         }
       }),
     );

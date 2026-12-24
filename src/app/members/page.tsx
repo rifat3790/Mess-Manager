@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, KeyRound, UserMinus, UserCog, X } from 'lucide-react';
-import { approveMember, changeManager, rejectMember, removeMember, setPermissions } from '@/app/actions/memberActions';
+import { BellOff, Check, Copy, KeyRound, UserMinus, UserCog, X } from 'lucide-react';
+import { approveMember, changeManager, rejectMember, setPermissions } from '@/app/actions/memberActions';
+import { RemoveMember } from '@/components/RemoveMember';
 import {
   Avatar, Badge, Button, Card, CardHeader, Confirm, type Confirmation, IconButton, LoadError, Modal, PageHeader, PageSkeleton, Switch,
 } from '@/components/ui';
@@ -27,6 +28,7 @@ export default function MembersPage() {
   const { data, error, mutate } = useData('members', 30_000);
   const { act, busy } = useAct();
   const [editing, setEditing] = useState<{ member: Member; permissions: Permissions } | null>(null);
+  const [leaving, setLeaving] = useState<Member | null>(null);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
 
   if (!data) return error ? <LoadError message={error.message} onRetry={() => mutate()} /> : <PageSkeleton />;
@@ -78,6 +80,7 @@ export default function MembersPage() {
                 <div className="min-w-0 flex-1 basis-36">
                   <p className="flex items-center gap-2"><span className="truncate font-medium text-ink">{member.name}</span>{member._id === me._id && <span className="text-sm text-muted">{t`You`}</span>}</p>
                   <p className="truncate text-sm text-muted">{member.role === 'Member' && granted.length > 0 ? t`Manages: ${granted.map((key) => ACCESS[key].label).join(', ')}` : member.email}</p>
+                  {member.reachable === false && <p className="flex items-center gap-1.5 text-sm text-gold-700"><BellOff className="size-3.5 shrink-0" aria-hidden />{t`Notifications off`}</p>}
                 </div>
                 <Badge tone={member.role === 'Member' ? 'neutral' : 'brand'}>{ROLE_LABEL[member.role]}</Badge>
                 {manage && member.role === 'Member' && (
@@ -92,10 +95,7 @@ export default function MembersPage() {
                     />
                     <IconButton
                       icon={UserMinus} label={t`Remove ${member.name}`} danger
-                      onClick={() => setConfirm({
-                        title: t`Remove ${member.name}?`, message: t`Members with entries in the active month cannot be removed. Their name also disappears from past months.`, action: t`Remove`,
-                        run: () => act('remove', () => removeMember(member._id), t`Member removed`),
-                      })}
+                      onClick={() => setLeaving(member)}
                     />
                   </div>
                 )}
@@ -115,6 +115,7 @@ export default function MembersPage() {
           ))}
         </div>
       </Modal>
+      <RemoveMember member={leaving} onClose={() => setLeaving(null)} />
       <Confirm value={confirm} onClose={() => setConfirm(null)} />
     </>
   );

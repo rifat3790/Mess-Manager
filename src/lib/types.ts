@@ -55,6 +55,8 @@ export interface Member extends Person {
   email: string;
   role: Role;
   permissions: Permissions;
+  /** Only for the manager: whether a phone or browser of this person receives notifications. */
+  reachable?: boolean;
 }
 
 export interface MemberStat {
