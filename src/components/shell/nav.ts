@@ -24,6 +24,7 @@ function adminNav(): NavGroup[] {
       title: t`Manage`,
       items: [
         { href: '/admin/payments', label: t`Payments`, icon: ReceiptText },
+        { href: '/admin/subscriptions', label: t`Subscriptions`, icon: Crown },
         { href: '/admin/support', label: t`Support`, icon: Headset },
         { href: '/admin/messes', label: t`Messes`, icon: Building2 },
         { href: '/admin/users', label: t`Users`, icon: UsersRound },

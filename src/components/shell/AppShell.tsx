@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Bell, CheckCheck, Download, LogOut, Megaphone, Menu, WifiOff } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useAccountPreferences } from '@/context/PreferencesContext';
+import { CopyCode } from '@/components/CopyCode';
 import { markNotificationsRead } from '@/app/actions/boardActions';
 import { Avatar, Button, Empty, IconButton, LoadError, Modal, PageSkeleton } from '@/components/ui';
 import { type DataKey, instant, useAct, useData, usePrefetch } from '@/lib/data';
@@ -236,13 +237,13 @@ function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
 }
 
 const Brand = ({ me }: { me: Me }) => (
-  <Link href="/" className="flex items-center gap-3 px-5 py-5">
-    <Logo />
-    <span className="min-w-0">
-      <span className="block truncate text-lg leading-tight font-semibold">{me.mess?.name ?? t`Mess Manager`}</span>
-      {me.mess && <span className="block text-sm text-white/55">{t`Code`}{' '}{me.mess.code}</span>}
-    </span>
-  </Link>
+  <div className="flex items-center gap-3 px-5 py-5">
+    <Link href="/" aria-label={t`Home`}><Logo /></Link>
+    <div className="min-w-0">
+      <Link href="/" className="block truncate text-lg leading-tight font-semibold">{me.mess?.name ?? t`Mess Manager`}</Link>
+      {me.mess?.code && <CopyCode code={me.mess.code} label={t`Code`} className="-mb-1.5 -ml-1.5 text-white/60 hover:bg-white/10 hover:text-white" />}
+    </div>
+  </div>
 );
 
 function SideLink({ item: { href, label, icon: Icon }, active, badge }: { item: NavItem; active: boolean; badge: number }) {

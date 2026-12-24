@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Download, UserRoundCheck, UserRoundX, UsersRound } from 'lucide-react';
+import { Crown, Download, Trash2, UserRoundCheck, UserRoundX, UsersRound } from 'lucide-react';
 import { setUserBlocked, setUserRole } from '@/app/actions/adminActions';
 import {
   Avatar, Badge, Button, Card, Confirm, type Confirmation, Empty, IconButton, LoadError, PageHeader, PageSkeleton, SearchInput, Select,
@@ -12,8 +12,11 @@ import { useAct, useData } from '@/lib/data';
 import { dayKey, formatDate } from '@/lib/dates';
 import { num, ROLE_LABEL } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { daysLeft } from '@/lib/subscription';
 import type { AdminUser, Role } from '@/lib/types';
+import { DeleteUser } from './DeleteUser';
 import { count, has, Kpis } from './shared';
+import { DaysBadge, SubscriptionEditor } from './subscription';
 
 const ROLES = ['Super Admin', 'Manager', 'Member', 'Pending'] as const;
 const PAGE = 60;
@@ -25,9 +28,13 @@ export default function Users() {
   const [filter, setFilter] = useState<Role | 'all' | 'blocked'>('all');
   const [limit, setLimit] = useState(PAGE);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const { act, busy } = useAct();
   if (!data) return error ? <LoadError message={error.message} onRetry={() => mutate()} /> : <PageSkeleton />;
 
+  const messes = new Map(data.messes.map((mess) => [mess._id, mess]));
+  const endOf = (user: AdminUser) => (user.messId ? messes.get(user.messId)?.subscriptionExpiresAt : null) ?? null;
   const shown = data.users.filter(
     (user) => (filter === 'all' || (filter === 'blocked' ? user.blocked : user.role === filter)) && has(search, user.name, user.email, user.messName),
   );
@@ -44,8 +51,8 @@ export default function Users() {
     });
   const save = () =>
     downloadCsv(`users-${dayKey()}`, [
-      [t`Name`, t`Email`, t`Role`, t`Mess`, t`Joined`],
-      ...shown.map((user) => [user.name, user.email, ROLE_LABEL[user.role], user.messName ?? '', dayKey(user.createdAt)]),
+      [t`Name`, t`Email`, t`Role`, t`Mess`, t`Days left`, t`Joined`],
+      ...shown.map((user) => [user.name, user.email, ROLE_LABEL[user.role], user.messName ?? '', daysLeft(endOf(user)), dayKey(user.createdAt)]),
     ]);
 
   return (
@@ -71,15 +78,18 @@ export default function Users() {
                 <p className="flex items-center gap-2"><span className="truncate font-medium text-ink">{user.name}</span>{user.blocked && <Badge tone="danger">{t`Blocked`}</Badge>}</p>
                 <p className="truncate text-sm text-muted">{user.email}, {user.messName ?? t`No mess`}</p>
               </div>
-              <span className="hidden w-28 text-sm text-muted lg:block">{formatDate(user.createdAt)}</span>
+              <span className="hidden w-28 text-sm text-muted xl:block">{formatDate(user.createdAt)}</span>
+              {user.messId && <DaysBadge end={endOf(user)} />}
               {user._id === me._id ? <Badge tone="brand">{t`You`}</Badge> : (
-                <div className="ml-auto flex items-center gap-1">
-                  <Select aria-label={t`Role of ${user.name}`} className="w-40" value={user.role} onChange={(event) => changeRole(user, event.target.value as Role)}>
+                <div className="ml-auto flex items-center gap-0.5 max-sm:w-full">
+                  <Select aria-label={t`Role of ${user.name}`} className="mr-0.5 w-40 max-sm:flex-1" value={user.role} onChange={(event) => changeRole(user, event.target.value as Role)}>
                     {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
                   </Select>
                   {user.blocked
                     ? <IconButton icon={UserRoundCheck} label={t`Unblock ${user.name}`} busy={busy === user._id} onClick={() => act(user._id, () => setUserBlocked(user._id, false), t`User unblocked`)} />
                     : <IconButton icon={UserRoundX} label={t`Block ${user.name}`} danger onClick={() => block(user)} />}
+                  {user.messId && <IconButton icon={Crown} label={t`Change the subscription of ${user.messName ?? ''}`} onClick={() => setEditingId(user.messId)} />}
+                  <IconButton icon={Trash2} label={t`Delete ${user.name}`} danger onClick={() => setDeletingId(user._id)} />
                 </div>
               )}
             </li>
@@ -88,6 +98,8 @@ export default function Users() {
         {shown.length === 0 && <Empty icon={UsersRound} title={t`Nothing matches`} />}
         {shown.length > limit && <div className="border-t border-line p-3 text-center"><Button variant="ghost" onClick={() => setLimit(limit + PAGE)}>{t`Show more`}</Button></div>}
       </Card>
+      <SubscriptionEditor mess={(editingId && messes.get(editingId)) || null} mode="add" onClose={() => setEditingId(null)} />
+      <DeleteUser user={data.users.find((user) => user._id === deletingId) ?? null} onClose={() => setDeletingId(null)} />
       <Confirm value={confirm} onClose={() => setConfirm(null)} />
     </>
   );

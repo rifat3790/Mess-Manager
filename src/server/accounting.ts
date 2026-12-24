@@ -62,6 +62,15 @@ export function buildReport(
     };
   });
 
+  // People who are no longer in the mess share one row, so that the table always adds up to the totals.
+  const present = new Set(members.map((member) => member._id));
+  const rest = (map: Map<string, number>) => [...map].reduce((sum, [key, value]) => (present.has(key) ? sum : sum + value), 0);
+  const [totalMeal, singleCost, jointCost, deposit] = [mealsBy, singleBy, jointBy, depositBy].map(rest);
+  const totalCost = totalMeal * mealRate + singleCost + jointCost;
+  const former = totalMeal || singleCost || jointCost || deposit
+    ? { _id: 'former', name: '', role: 'Member' as const, totalMeal, mealCost: totalMeal * mealRate, singleCost, jointCost, totalCost, deposit, balance: deposit - totalCost }
+    : null;
+
   return {
     stats: {
       monthId: month._id.toString(),
@@ -78,6 +87,7 @@ export function buildReport(
       mealRate,
     },
     members,
+    former,
   };
 }
 

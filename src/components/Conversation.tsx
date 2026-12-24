@@ -2,8 +2,8 @@
 
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, Check, CheckCheck, Clock3, Copy, CornerUpLeft, MessagesSquare, Phone, PhoneMissed, RotateCw, SendHorizontal, Trash2, X } from 'lucide-react';
-import toast from 'react-hot-toast';
 import { Avatar, Empty, IconButton } from '@/components/ui';
+import { copyText } from '@/lib/clipboard';
 import { dayKey, formatLongDay, formatTime } from '@/lib/dates';
 import { num } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -249,7 +249,7 @@ function Row({ line, previous, next, showName, onReply, onDelete, onRetry, onDis
     );
   }
   const Mark = state && state !== 'failed' ? STATE_ICON[state] : null;
-  const copy = () => navigator.clipboard.writeText(line.text).then(() => toast.success(t`Copied`), () => toast.error(t`Could not copy`));
+  const copy = () => copyText(line.text, t`Copied`);
   return (
     <>
       {day}

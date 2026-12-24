@@ -17,7 +17,8 @@ const COLUMNS: { label: string; value: (member: MemberStat) => string }[] = [
 ];
 
 /** Everyone's month. A table on wide screens and in print, a list on phones. */
-export function AccountsTable({ members, highlight }: { members: MemberStat[]; highlight?: string }) {
+export function AccountsTable({ members: present, former, highlight }: { members: MemberStat[]; former?: MemberStat | null; highlight?: string }) {
+  const members = former ? [...present, { ...former, name: t`Former members` }] : present;
   return (
     <>
       <ul className="divide-y divide-line sm:hidden print:hidden">
@@ -58,7 +59,7 @@ export function AccountsTable({ members, highlight }: { members: MemberStat[]; h
               <tr key={member._id} className={cn('transition-colors', member._id === highlight ? 'bg-brand-50/60' : 'hover:bg-sunken')}>
                 <td className="py-3 pr-3 pl-5 text-left">
                   <span className="block max-w-52 truncate font-medium text-ink">{member.name}</span>
-                  <span className="text-sm text-muted">{ROLE_LABEL[member.role]}</span>
+                  <span className="text-sm text-muted">{member._id === 'former' ? t`No longer in the mess` : ROLE_LABEL[member.role]}</span>
                 </td>
                 {COLUMNS.map((column) => <td key={column.label} className="px-3 py-3 tabular-nums">{column.value(member)}</td>)}
                 <td className="py-3 pr-5 pl-3"><Balance value={member.balance} /></td>

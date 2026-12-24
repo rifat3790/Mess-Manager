@@ -4,6 +4,7 @@ import { SUPPORT_EMAIL } from '@/lib/config';
 import User from '@/models/User';
 import { AppError, SESSION_COOKIE, verifyIdToken } from '@/server/session';
 import { notifySuperAdmins } from '@/server/notify';
+import { wasRemoved } from '@/server/remove-user';
 import { getPlatform } from '@/server/platform';
 
 const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || SUPPORT_EMAIL).toLowerCase();
@@ -44,6 +45,8 @@ export async function DELETE() {
 }
 
 async function createUser(identity: Awaited<ReturnType<typeof verifyIdToken>>, chosenName: string) {
+  // 410 tells the browser to sign out.
+  if (await wasRemoved(identity)) throw new AppError('This account was deleted by an admin.', 410);
   const name = chosenName || identity.name || identity.email.split('@')[0];
 
   // The same person may return with a new Firebase account. Only a verified email proves that.

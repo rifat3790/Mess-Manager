@@ -1,6 +1,7 @@
 'use server';
 
 import { randomInt } from 'node:crypto';
+import { changeEnd } from '@/lib/subscription';
 import type { TabKey, VisibleTabs } from '@/lib/types';
 import BazaarChecklist from '@/models/BazaarChecklist';
 import BazaarSchedule from '@/models/BazaarSchedule';
@@ -16,6 +17,7 @@ import Month from '@/models/Month';
 import Notice from '@/models/Notice';
 import Notification from '@/models/Notification';
 import Poll from '@/models/Poll';
+import SubscriptionLog from '@/models/SubscriptionLog';
 import User from '@/models/User';
 import { notify, notifySuperAdmins } from '@/server/notify';
 import { getPlatform } from '@/server/platform';
@@ -39,17 +41,19 @@ async function newCode() {
 }
 
 /** New messes can start with free days, set in the admin panel. */
-async function trial() {
+async function startTrial(messId: unknown) {
   const { trialDays } = await getPlatform();
-  return trialDays > 0
-    ? { subscriptionStatus: 'Active' as const, subscriptionExpiresAt: new Date(Date.now() + trialDays * 86_400_000) }
-    : {};
+  const end = trialDays > 0 && changeEnd(null, { type: 'days', days: trialDays });
+  if (!end) return;
+  await Mess.updateOne({ _id: messId }, { subscriptionStatus: 'Active', subscriptionExpiresAt: end });
+  await SubscriptionLog.create({ messId, kind: 'trial', after: end, days: trialDays });
 }
 
 export async function createMess(name: string) {
   return run(async (actor) => {
     requireNoMess(actor);
-    const mess = await Mess.create({ name: text(name, 'Mess name', 60), code: await newCode(), creatorId: actor.id, ...(await trial()) });
+    const mess = await Mess.create({ name: text(name, 'Mess name', 60), code: await newCode(), creatorId: actor.id });
+    await startTrial(mess._id);
     await User.updateOne({ _id: actor.id }, { messId: mess._id, role: 'Manager' });
     await notifySuperAdmins('New mess', `${actor.name} opened a mess named "${mess.name}".`);
   });
@@ -117,6 +121,7 @@ export async function deleteMess(confirmation: string) {
       Notice.deleteMany({ messId }),
       Notification.deleteMany({ messId }),
       Poll.deleteMany({ messId }),
+      SubscriptionLog.deleteMany({ messId }),
     ]);
     await Month.deleteMany({ messId });
     await User.updateMany({ messId, role: { $ne: 'Super Admin' } }, { $unset: { messId: '', permissions: '' }, $set: { role: 'Pending' } });

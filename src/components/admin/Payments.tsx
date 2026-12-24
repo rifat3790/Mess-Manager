@@ -9,9 +9,10 @@ import {
 } from '@/components/ui';
 import { downloadCsv } from '@/lib/csv';
 import { useAct, useData } from '@/lib/data';
-import { dayKey, formatAgo } from '@/lib/dates';
+import { dayKey, formatAgo, formatDate } from '@/lib/dates';
 import { money, num } from '@/lib/format';
 import { t, translate } from '@/lib/i18n';
+import { changeEnd } from '@/lib/subscription';
 import type { SubscriptionRequest } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { has, Kpis, monthsText } from './shared';
@@ -36,6 +37,7 @@ export default function Payments() {
   if (!data) return error ? <LoadError message={error.message} onRetry={() => mutate()} /> : <PageSkeleton />;
 
   const { requests } = data;
+  const ends = new Map(data.messes.map((mess) => [mess._id, mess.subscriptionExpiresAt]));
   const of = (status: Status) => requests.filter((request) => request.status === status);
   const total = (rows: SubscriptionRequest[]) => rows.reduce((sum, row) => sum + row.amount, 0);
   const filter = chosen ?? (of('Pending').length ? 'Pending' : 'all');
@@ -76,6 +78,7 @@ export default function Payments() {
         <ul className="divide-y divide-line">
           {shown.map((request) => {
             const length = months[request._id] ?? request.months;
+            const end = changeEnd(ends.get(request.messId?._id ?? '') ?? null, { type: 'months', months: length });
             const { icon: StatusIcon, color, label, tone } = STATUS[request.status];
             const unread = threads?.find((item) => item._id === request.userId?._id)?.unread ?? 0;
             return (
@@ -91,6 +94,9 @@ export default function Payments() {
                   <p><b className="font-semibold text-ink">{money(request.amount)}</b>, {monthsText(request.months)}, {request.paymentMethod}</p>
                   <p className="text-[15px] break-all">TrxID <b className="font-semibold text-ink select-all">{request.trxId}</b>, {request.senderPhone}</p>
                   {request.status === 'Pending' && repeated(request) && <p className="text-sm font-medium text-danger-700">{t`This TrxID was used in another payment`}</p>}
+                  {request.status === 'Pending' && end && <p className="text-sm text-muted">{t`New end after approval: ${formatDate(end)}`}</p>}
+                  {request.status === 'Pending' && length !== request.months && <p className="text-sm font-medium text-gold-700">{t`Paid for ${monthsText(request.months)}, but you are giving ${monthsText(length)}`}</p>}
+                  {request.grantedMonths && request.grantedMonths !== request.months && <p className="text-sm text-gold-700">{t`${monthsText(request.grantedMonths)} given`}</p>}
                   {request.adminNote && <p className="text-sm text-danger-700">{translate(request.adminNote)}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -101,7 +107,7 @@ export default function Payments() {
                       <Select aria-label={t`Months to give`} className="w-32 [&_select]:h-9" value={length} onChange={(event) => setMonths({ ...months, [request._id]: Number(event.target.value) })}>
                         {[...new Set([request.months, ...(settings?.plans ?? []).map((plan) => plan.months)])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{monthsText(value)}</option>)}
                       </Select>
-                      <Button size="sm" icon={Check} busy={busy === request._id} onClick={() => act(request._id, () => approveSubscription(request._id, length), t`Payment approved`)}>{t`Approve`}</Button>
+                      <Button size="sm" icon={Check} busy={busy === request._id} disabled={!request.messId} onClick={() => act(request._id, () => approveSubscription(request._id, length), t`Payment approved`)}>{t`Approve`}</Button>
                     </>
                   )}
                 </div>

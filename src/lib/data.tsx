@@ -34,7 +34,7 @@ export interface DataMap {
 }
 export type DataKey = keyof DataMap;
 
-const STORE = 'mess_cache_v5';
+const STORE = 'mess_cache_v6';
 let cache: Map<string, State> | undefined;
 
 /** Keeps the last data on the device, so every page opens with content and then refreshes. */
@@ -85,6 +85,7 @@ export function useData<K extends DataKey>(key: K | null, refreshInterval = 0) {
 /** One person's conversation with support, for support. */
 export const useSupportChat = (userId: string | null) => useSWR<T.SupportMessage[], Error>(userId && `adminSupportChat?id=${userId}`);
 export const useMessDetail = (messId: string | null) => useSWR<T.AdminMessDetail, Error>(messId && `adminMess?id=${messId}`);
+export const useUserDetail = (userId: string | null) => useSWR<T.AdminUserDetail, Error>(userId && `adminUser?id=${userId}`);
 
 /** Loads pages the user is likely to open next into the cache. */
 export function usePrefetch() {

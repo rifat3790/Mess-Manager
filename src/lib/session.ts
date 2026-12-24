@@ -1,3 +1,4 @@
+import toast from 'react-hot-toast';
 import { loadAuth } from './firebase';
 import { t, translate } from './i18n';
 
@@ -29,7 +30,7 @@ export function syncSession(options: { force?: boolean } = {}) {
 export const ensureSession = () => (remaining() > MARGIN_MS ? Promise.resolve() : syncSession());
 
 async function sync({ force = false }: { force?: boolean }) {
-  const { auth } = await loadAuth();
+  const { auth, sdk } = await loadAuth();
   await auth.authStateReady();
   if (!auth.currentUser) throw new SignedOutError(t`Log in again.`);
 
@@ -39,6 +40,14 @@ async function sync({ force = false }: { force?: boolean }) {
     body: JSON.stringify({ token: await auth.currentUser.getIdToken(force), name: signupName }),
   });
   const body = await response.json().catch(() => ({}));
+  if (response.status === 410) {
+    // The account is gone, so this phone must not stay signed in.
+    const message = translate(body.error);
+    await clearSession();
+    await sdk.signOut(auth);
+    toast.error(message, { id: 'removed', duration: 8000 });
+    throw new SignedOutError(message);
+  }
   if (!response.ok) throw new UserError(body.error ? translate(body.error) : t`Could not reach the server.`);
 
   localStorage.setItem(EXPIRY_KEY, String(body.expiresAt));

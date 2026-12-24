@@ -6,6 +6,7 @@ import { Card, CardHeader, LoadError, PageHeader, PageSkeleton, Segments } from 
 import { useData } from '@/lib/data';
 import { dayStart, formatDay, formatLongDay, formatMonth } from '@/lib/dates';
 import { money, num } from '@/lib/format';
+import { daysLeft } from '@/lib/subscription';
 import { t } from '@/lib/i18n';
 import type { AdminMonth } from '@/lib/types';
 import { count, Kpis, monthsText } from './shared';
@@ -31,7 +32,7 @@ export default function Analytics() {
   };
   const daily = measures[measure];
   const dailyPoints = data.days.map((row) => ({ key: row.day, label: formatDay(dayStart(row.day)), title: formatLongDay(dayStart(row.day)), values: [row[measure]] }));
-  const paying = base ? base.messes.filter((mess) => mess.subscribed).length : 0;
+  const paying = base ? base.messes.filter((mess) => daysLeft(mess.subscriptionExpiresAt) > 0).length : 0;
   // Three methods and the rest, so every part keeps its own colour.
   const methods = data.methods.length > 4
     ? [...data.methods.slice(0, 3), { label: t`Other`, total: data.methods.slice(3).reduce((sum, row) => sum + row.total, 0) }]

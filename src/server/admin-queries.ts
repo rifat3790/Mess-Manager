@@ -14,7 +14,8 @@ import SubscriptionRequest from '@/models/SubscriptionRequest';
 import User from '@/models/User';
 import { buildDays, buildReport } from './accounting';
 import { getPlatform } from './platform';
-import { type Actor, AppError, isSubscribed, requireSuperAdmin } from './session';
+import { type Actor, AppError, requireSuperAdmin } from './session';
+import { subscriptionHistory } from './subscription';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -47,12 +48,11 @@ async function admin(actor: Actor) {
       memberCount: count.get(String(mess._id)) ?? 0,
       creator: mess.creatorId && { name: mess.creatorId.name, email: mess.creatorId.email },
       subscriptionExpiresAt: mess.subscriptionExpiresAt ?? null,
-      subscribed: isSubscribed(mess),
       lastMeal: last.get(String(mess._id)) ?? null,
     })),
     users: users.map((user) => ({
       _id: user._id, name: user.name, email: user.email, role: user.role, photoURL: user.photoURL,
-      blocked: user.blocked === true, createdAt: user.createdAt, messName: user.messId?.name ?? null,
+      blocked: user.blocked === true, createdAt: user.createdAt, messId: user.messId?._id ?? null, messName: user.messId?.name ?? null,
     })),
     requests,
   };
@@ -89,7 +89,7 @@ async function adminInsights(actor: Actor): Promise<AdminInsights> {
       total(Meal, 'mealCount'), total(Deposit, 'amount'), total(Expense, 'amount'),
       ChatMessage.estimatedDocumentCount(), PushDevice.estimatedDocumentCount(),
       perMonth(User), perMonth(Mess),
-      paid(byDate('%Y-%m', 'createdAt')), paid('$paymentMethod'), paid('$months'),
+      paid({ $dateToString: { format: '%Y-%m', date: { $ifNull: ['$approvedAt', '$createdAt'] }, timezone: TZ } }), paid('$paymentMethod'), paid('$months'),
       perDay(Meal, 'date', '$mealCount'), perDay(ChatMessage, 'createdAt', 1), perDay(Expense, 'date', '$amount'),
       Meal.aggregate([
         { $match: { date: inDays } },
@@ -126,21 +126,41 @@ async function adminMess(actor: Actor, params: URLSearchParams) {
   requireSuperAdmin(actor);
   const id = params.get('id') ?? '';
   if (!Types.ObjectId.isValid(id)) throw new AppError('Invalid request.');
-  const [members, month, payments] = await Promise.all([
+  const [members, month, history] = await Promise.all([
     User.find({ messId: id }).select('name email role').sort({ name: 1 }).lean<any[]>(),
     Month.findOne({ messId: id, isActive: true }).sort({ createdAt: -1 }).lean<any>(),
-    SubscriptionRequest.find({ messId: id }).select('-messages').sort({ createdAt: -1 }).limit(10).lean(),
+    subscriptionHistory(id),
   ]);
-  if (!month) return { members, payments, report: null, days: [] };
+  if (!month) return { members, history, report: null, days: [] };
   const where = { monthId: month._id };
   const [meals, expenses, deposits] = await Promise.all([
     Meal.find(where).lean<any[]>(), Expense.find(where).lean<any[]>(), Deposit.find(where).lean<any[]>(),
   ]);
   return {
-    members, payments,
+    members, history,
     report: buildReport(month, members.filter((user) => user.role !== 'Pending'), meals, expenses, deposits),
     days: buildDays(month, meals, expenses, deposits, ''),
   };
+}
+
+/** What would go away with this person, for the question before deleting. */
+async function adminUser(actor: Actor, params: URLSearchParams) {
+  requireSuperAdmin(actor);
+  const id = params.get('id') ?? '';
+  if (!Types.ObjectId.isValid(id)) throw new AppError('Invalid request.');
+  const user = await User.findById(id).select('messId role').lean<any>();
+  // Already deleted, for example a moment ago by the open question itself.
+  if (!user) return { meals: 0, deposits: 0, expenses: 0, messages: 0, heirs: [] };
+  const [meals, deposits, expenses, messages, others] = await Promise.all([
+    Meal.countDocuments({ userId: id }), Deposit.countDocuments({ userId: id }), Expense.countDocuments({ type: 'Single', userId: id }),
+    ChatMessage.countDocuments({ $or: [{ senderId: id }, { receiverId: id }] }),
+    user.messId && user.role === 'Manager'
+      ? User.find({ messId: user.messId, _id: { $ne: user._id }, role: { $in: ['Manager', 'Member'] } }).select('name role').sort({ name: 1 }).lean<any[]>()
+      : [],
+  ]);
+  // Without a manager nobody could run the mess, so someone has to take over first.
+  const heirs = others.some((other) => other.role === 'Manager') ? [] : others.map(({ _id, name }) => ({ _id, name }));
+  return { meals, deposits, expenses, messages, heirs };
 }
 
 async function adminLogs(actor: Actor) {
@@ -173,4 +193,4 @@ async function adminSystem(actor: Actor): Promise<AdminSystem> {
   };
 }
 
-export const adminQueries = { admin, adminInsights, adminMess, adminLogs, adminSettings, adminSystem };
+export const adminQueries = { admin, adminInsights, adminMess, adminUser, adminLogs, adminSettings, adminSystem };

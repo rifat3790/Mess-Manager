@@ -28,6 +28,8 @@ export interface TokenIdentity {
   name: string;
   picture?: string;
   expiresAt: number;
+  /** When the person typed their password or chose their Google account, in ms. */
+  signedInAt: number;
 }
 
 /** Checks that a Firebase ID token was really issued by Google for this project. */
@@ -47,6 +49,7 @@ export async function verifyIdToken(token: string): Promise<TokenIdentity> {
     name: typeof payload.name === 'string' ? payload.name : '',
     picture: typeof payload.picture === 'string' ? payload.picture : undefined,
     expiresAt: payload.exp ?? 0,
+    signedInAt: typeof payload.auth_time === 'number' ? payload.auth_time * 1000 : 0,
   };
 }
 
@@ -69,6 +72,8 @@ export interface Actor {
     code: string;
     suspended: boolean;
     subscribed: boolean;
+    subscriptionExpiresAt: Date | null;
+    subscriptionReminded: string;
     visibleTabs: Record<string, boolean>;
     mealCutoff: string;
     rev: number;
@@ -77,10 +82,9 @@ export interface Actor {
   } | null;
 }
 
-export const isSubscribed = (mess: { subscriptionStatus?: string; subscriptionExpiresAt?: Date | null }) =>
-  mess.subscriptionStatus === 'Active' &&
-  !!mess.subscriptionExpiresAt &&
-  new Date(mess.subscriptionExpiresAt) > new Date();
+/** The end date alone decides. */
+export const isSubscribed = (mess: { subscriptionExpiresAt?: Date | null }) =>
+  !!mess.subscriptionExpiresAt && new Date(mess.subscriptionExpiresAt) > new Date();
 
 export const toPermissions = (value?: Partial<Permissions> | null) =>
   Object.fromEntries(PERMISSIONS.map((key) => [key, value?.[key] === true])) as Permissions;
@@ -127,6 +131,8 @@ export async function getActor(): Promise<Actor> {
       code: mess.code,
       suspended: mess.status === 'Suspended',
       subscribed: isSubscribed(mess),
+      subscriptionExpiresAt: mess.subscriptionExpiresAt ?? null,
+      subscriptionReminded: mess.subscriptionReminded ?? '',
       visibleTabs: mess.visibleTabs ?? {},
       mealCutoff: mess.mealCutoff ?? '',
       rev: mess.rev ?? 0,

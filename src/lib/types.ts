@@ -37,6 +37,7 @@ export interface Me {
     /** Latest time to ask for today's meals, as HH:MM. Empty means any time. */
     mealCutoff: string;
     subscribed: boolean;
+    subscriptionExpiresAt: string | null;
   } | null;
   language?: Language;
   theme?: Theme;
@@ -88,6 +89,8 @@ export interface MonthStats {
 export interface MonthReport {
   stats: MonthStats;
   members: MemberStat[];
+  /** Entries of people who are no longer in the mess, in one row. */
+  former: MemberStat | null;
 }
 
 export interface Month {
@@ -313,7 +316,10 @@ export interface SubscriptionRequest {
   senderPhone: string;
   trxId: string;
   amount: number;
+  /** What was paid for. */
   months: number;
+  /** What the admin gave. Missing in old payments. */
+  grantedMonths?: number;
   status: 'Pending' | 'Approved' | 'Rejected';
   adminNote?: string;
   createdAt: string;
@@ -323,10 +329,28 @@ export interface Subscription {
   active: boolean;
   expired: boolean;
   expiresAt: string | null;
-  daysLeft: number;
   request: SubscriptionRequest | null;
+  history: SubscriptionEntry[];
   plans: Plan[];
   paymentNumber: string;
+}
+
+/** A payment or a change of the end date. */
+export interface SubscriptionEntry {
+  _id: string;
+  kind: 'payment' | 'trial' | 'added' | 'reduced' | 'set' | 'ended';
+  at: string;
+  before: string | null;
+  after: string | null;
+  months: number | null;
+  days: number | null;
+  /** Only for payments. */
+  status: SubscriptionRequest['status'] | null;
+  amount: number | null;
+  method: string | null;
+  trxId: string | null;
+  note: string;
+  by: string;
 }
 
 export interface Plan {
@@ -353,7 +377,6 @@ export interface AdminMess {
   memberCount: number;
   creator: { name: string; email: string } | null;
   subscriptionExpiresAt: string | null;
-  subscribed: boolean;
   /** Date of the newest meal, or null when there are none. */
   lastMeal: string | null;
 }
@@ -362,7 +385,16 @@ export interface AdminMessDetail {
   members: { _id: string; name: string; email: string; role: Role }[];
   report: MonthReport | null;
   days: DayStat[];
-  payments: SubscriptionRequest[];
+  history: SubscriptionEntry[];
+}
+
+export interface AdminUserDetail {
+  meals: number;
+  deposits: number;
+  expenses: number;
+  messages: number;
+  /** Members who can take over, when the mess would be left without a manager. */
+  heirs: { _id: string; name: string }[];
 }
 
 export interface AdminUser {
@@ -372,6 +404,7 @@ export interface AdminUser {
   role: Role;
   photoURL?: string;
   blocked: boolean;
+  messId: string | null;
   messName: string | null;
   createdAt: string;
 }

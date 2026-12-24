@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import { Check, Copy, KeyRound, UserMinus, UserCog, X } from 'lucide-react';
-import toast from 'react-hot-toast';
 import { approveMember, changeManager, rejectMember, removeMember, setPermissions } from '@/app/actions/memberActions';
 import {
   Avatar, Badge, Button, Card, CardHeader, Confirm, type Confirmation, IconButton, LoadError, Modal, PageHeader, PageSkeleton, Switch,
 } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
+import { copyText } from '@/lib/clipboard';
 import { useAct, useData } from '@/lib/data';
 import { num, isManager, ROLE_LABEL } from '@/lib/format';
 import { type Member, type Permission, type Permissions, PERMISSIONS } from '@/lib/types';
@@ -33,8 +33,7 @@ export default function MembersPage() {
 
   const pending = data.filter((member) => member.role === 'Pending');
   const members = data.filter((member) => member.role !== 'Pending');
-  const copyCode = () =>
-    navigator.clipboard.writeText(me.mess!.code).then(() => toast.success(t`Mess code copied`), () => toast.error(t`Could not copy`));
+  const copyCode = () => copyText(me.mess!.code, t`Mess code copied`);
   const save = async () => {
     if (editing && (await act('save', () => setPermissions(editing.member._id, editing.permissions), t`Permissions changed`))) setEditing(null);
   };

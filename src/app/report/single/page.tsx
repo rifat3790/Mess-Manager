@@ -27,7 +27,8 @@ export default function CurrentMonthPage() {
       return { success: true };
     });
 
-  const { stats, members } = report;
+  const { stats, members, former } = report;
+  const rows = former ? [...members, { ...former, name: t`Former members` }] : members;
   const send = () =>
     share([
       `*${me.mess!.name}: ${stats.monthName}*`,
@@ -35,12 +36,12 @@ export default function CurrentMonthPage() {
       `${t`Total meals`}: ${num(stats.totalMeals, 1)}`,
       `${t`Total cost`}: ${money(stats.totalExpense)}`,
       '',
-      ...members.map((member) => `${member.name}: ${t`${num(member.totalMeal, 1)} meals`}, ${signedMoney(member.balance)}`),
+      ...rows.map((member) => `${member.name}: ${t`${num(member.totalMeal, 1)} meals`}, ${signedMoney(member.balance)}`),
     ].join('\n'));
   const excel = () =>
     downloadCsv(`${me.mess!.name}-${stats.monthName}`, [
       [t`Member`, t`Meals`, t`Meal cost`, t`Shared`, t`Personal`, t`Total cost`, t`Deposits`, t`Balance`],
-      ...members.map((m) => [m.name, m.totalMeal, ...[m.mealCost, m.jointCost, m.singleCost, m.totalCost, m.deposit, m.balance].map((value) => Math.round(value * 100) / 100)]),
+      ...rows.map((m) => [m.name, m.totalMeal, ...[m.mealCost, m.jointCost, m.singleCost, m.totalCost, m.deposit, m.balance].map((value) => Math.round(value * 100) / 100)]),
     ]);
 
   return (
@@ -57,7 +58,7 @@ export default function CurrentMonthPage() {
         <Card order={0} className="overflow-hidden"><StatStrip stats={report.stats} /></Card>
         <Card order={1} className="overflow-hidden">
           <CardHeader title={t`Members' accounts`} />
-          <AccountsTable members={report.members} highlight={me._id} />
+          <AccountsTable members={members} former={former} highlight={me._id} />
         </Card>
         <div className="xl:max-w-3xl"><SettleCard report={report} meId={me._id} order={2} /></div>
       </div>

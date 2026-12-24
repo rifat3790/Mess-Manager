@@ -9,10 +9,11 @@ import { useData } from '@/lib/data';
 import { dayStart, formatAgo, formatDate, formatDay, formatLongDay } from '@/lib/dates';
 import { money, num } from '@/lib/format';
 import { t, translate } from '@/lib/i18n';
-import type { AdminData } from '@/lib/types';
+import { daysLeft, SOON_DAYS, subscriptionState } from '@/lib/subscription';
+import type { AdminData, AdminMess } from '@/lib/types';
 import { count, daysSince, Kpis } from './shared';
 
-const SOON_DAYS = 7;
+const isActive = (mess: AdminMess) => daysLeft(mess.subscriptionExpiresAt) > 0;
 
 export default function Overview() {
   const me = useMe();
@@ -42,7 +43,7 @@ export default function Overview() {
             className="md:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4"
             items={[
               { label: t`Messes`, value: data.messes.length, format: count, note: t`${num(month?.messes ?? 0)} new this month` },
-              { label: t`Subscribed`, value: data.messes.filter((mess) => mess.subscribed).length, format: count, note: t`of ${num(data.messes.length)} messes` },
+              { label: t`Subscribed`, value: data.messes.filter(isActive).length, format: count, note: t`of ${num(data.messes.length)} messes` },
               { label: t`Users`, value: data.users.length, format: count, note: t`${num(month?.users ?? 0)} new this month` },
               { label: t`Messages`, value: insights?.totals.messages ?? 0, format: count, note: t`in the chats` },
             ]}
@@ -90,13 +91,13 @@ const More = ({ href }: { href: string }) => <Link href={href} className="py-2 t
 /** What the admin should look at today. */
 function Attention({ data }: { data: AdminData }) {
   const pending = data.requests.filter((request) => request.status === 'Pending');
-  const soon = data.messes.filter((mess) => mess.subscribed && mess.subscriptionExpiresAt && -daysSince(mess.subscriptionExpiresAt) <= SOON_DAYS);
-  const quiet = data.messes.filter((mess) => mess.subscribed && (!mess.lastMeal || daysSince(mess.lastMeal) > SOON_DAYS));
+  const soon = data.messes.filter((mess) => subscriptionState(mess.subscriptionExpiresAt) === 'ending');
+  const quiet = data.messes.filter((mess) => isActive(mess) && (!mess.lastMeal || daysSince(mess.lastMeal) > SOON_DAYS));
   const alone = data.users.filter((user) => user.role === 'Pending' && !user.messName);
   const names = (rows: { name: string }[]) => rows.slice(0, 3).map((row) => row.name).join(', ');
   const rows: { icon: LucideIcon; href: string; title: string; note: string; show: boolean }[] = [
     { icon: ReceiptText, href: '/admin/payments', title: t`${num(pending.length)} payments to check`, note: pending[0] ? t`Newest: ${money(pending[0].amount)}, ${formatAgo(pending[0].createdAt)}` : '', show: pending.length > 0 },
-    { icon: CalendarClock, href: '/admin/messes', title: t`${num(soon.length)} subscriptions ending within a week`, note: soon.length === 1 ? `${soon[0].name}, ${formatDate(soon[0].subscriptionExpiresAt!)}` : names(soon), show: soon.length > 0 },
+    { icon: CalendarClock, href: '/admin/subscriptions', title: t`${num(soon.length)} subscriptions ending within a week`, note: soon.length === 1 ? `${soon[0].name}, ${formatDate(soon[0].subscriptionExpiresAt!)}` : names(soon), show: soon.length > 0 },
     { icon: MoonStar, href: '/admin/messes', title: t`${num(quiet.length)} messes without meals for a week`, note: names(quiet), show: quiet.length > 0 },
     { icon: UserRoundX, href: '/admin/users', title: t`${num(alone.length)} users without a mess`, note: names(alone), show: alone.length > 0 },
   ].filter((row) => row.show);

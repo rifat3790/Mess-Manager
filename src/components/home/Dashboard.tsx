@@ -13,8 +13,9 @@ import { StatStrip } from '@/components/StatStrip';
 import { Button, Card, CardHeader, Empty, LoadError, Notice, PageHeader, PageSkeleton, Progress, SearchInput, Segments } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
 import { instant, useAct, useData } from '@/lib/data';
-import { dayKey, dayStart, formatDay, formatLongDay } from '@/lib/dates';
+import { dayKey, dayStart, formatDate, formatDay, formatLongDay } from '@/lib/dates';
 import { can, isManager, money, num } from '@/lib/format';
+import { daysLeft, subscriptionState } from '@/lib/subscription';
 import type { Home } from '@/lib/types';
 import { Activity, OpenPolls } from './Activity';
 import { BazaarCard } from './BazaarCard';
@@ -45,6 +46,7 @@ export function Dashboard() {
   const { report } = data;
   const mine = report?.members.find((member) => member._id === me._id);
   const daysIn = report ? Math.max(1, Math.floor((dayStart(dayKey()).getTime() - dayStart(dayKey(report.stats.startDate)).getTime()) / DAY_MS) + 1) : 1;
+  const ending = subscriptionState(me.mess?.subscriptionExpiresAt) === 'ending';
   const notice = data.notices.find((item) => !item.acknowledgedBy.some((person) => person._id === me._id));
 
   return (
@@ -55,6 +57,11 @@ export function Dashboard() {
         {!me.mess?.subscribed && (
           <Notice tone="gold" icon={Crown} title={t`No active subscription`} action={<Link href="/subscription" className={linkButton}>{t`See plans`}</Link>}>
             {t`You can see the accounts, but not add or change anything.`}
+          </Notice>
+        )}
+        {me.mess?.subscribed && ending && (
+          <Notice tone="gold" icon={Crown} title={t`Subscription ends in ${num(daysLeft(me.mess.subscriptionExpiresAt))} days`} action={<Link href="/subscription" className={linkButton}>{t`Renew`}</Link>}>
+            {t`Valid until ${formatDate(me.mess.subscriptionExpiresAt!)}. New days are added on top.`}
           </Notice>
         )}
         {mine && Math.round(mine.balance) < 0 && (

@@ -9,6 +9,7 @@ export interface IMess extends Document {
   subscriptionExpiresAt?: Date;
   subscriptionPlanMonths?: number;
   lastPaymentTrxId?: string;
+  subscriptionReminded?: string;
   visibleTabs: {
     addMeal: boolean;
     addExpense: boolean;
@@ -32,6 +33,8 @@ const MessSchema: Schema = new Schema({
   subscriptionExpiresAt: { type: Date },
   subscriptionPlanMonths: { type: Number, default: 0 },
   lastPaymentTrxId: { type: String },
+  /** The last reminder about the end of the subscription, so that each is sent once. */
+  subscriptionReminded: { type: String, default: '' },
   visibleTabs: {
     addMeal: { type: Boolean, default: true },
     addExpense: { type: Boolean, default: true },

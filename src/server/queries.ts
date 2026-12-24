@@ -22,6 +22,7 @@ import User from '@/models/User';
 import { adminQueries } from './admin-queries';
 import { buildDays, buildReport } from './accounting';
 import { getPlatform } from './platform';
+import { remindAboutEnd, subscriptionHistory } from './subscription';
 import { supportQueries, unreadSupport } from './support';
 import { PERSON } from './chat';
 import {
@@ -90,6 +91,7 @@ export async function monthReport(messId: string): Promise<T.MonthReport | null>
 
 async function me(actor: Actor) {
   const { announcement } = await getPlatform();
+  if (actor.mess && actor.role !== 'Pending') remindAboutEnd(actor.mess);
   return {
     language: actor.language,
     theme: actor.theme,
@@ -107,6 +109,7 @@ async function me(actor: Actor) {
       code: actor.role === 'Pending' ? '' : actor.mess.code,
       suspended: actor.mess.suspended,
       subscribed: actor.mess.subscribed,
+      subscriptionExpiresAt: actor.mess.subscriptionExpiresAt,
       visibleTabs: actor.mess.visibleTabs,
       mealCutoff: actor.mess.mealCutoff,
     },
@@ -348,19 +351,21 @@ async function chat(actor: Actor) {
 
 async function subscription(actor: Actor) {
   requireMess(actor);
-  const [mess, request, platform] = await Promise.all([
-    Mess.findById(actor.mess.id).lean<any>(),
+  const [mess, history, request, platform] = await Promise.all([
+    Mess.findById(actor.mess.id).select('subscriptionExpiresAt').lean<any>(),
+    subscriptionHistory(actor.mess.id),
     SubscriptionRequest.findOne({ messId: actor.mess.id }).select('-messages').sort({ createdAt: -1 }).lean(),
     getPlatform(),
   ]);
-  const expiresAt = mess.subscriptionExpiresAt ? new Date(mess.subscriptionExpiresAt) : null;
+  const expiresAt: Date | null = mess.subscriptionExpiresAt ?? null;
   const active = isSubscribed(mess);
   return {
     active,
     expired: !active && !!expiresAt,
     expiresAt,
-    daysLeft: active && expiresAt ? Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000) : 0,
     request,
+    // Who at support made a change is not for the mess.
+    history: history.map((row) => ({ ...row, by: '' })),
     plans: platform.plans,
     paymentNumber: platform.paymentNumber,
   };

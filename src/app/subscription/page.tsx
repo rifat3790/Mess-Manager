@@ -2,14 +2,16 @@
 
 import { type FormEvent, useState } from 'react';
 import Link from 'next/link';
-import { BadgeCheck, CircleAlert, CircleX, Copy, Headset, Hourglass } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { BadgeCheck, CalendarClock, CircleAlert, CircleX, Copy, Headset, Hourglass } from 'lucide-react';
 import { requestSubscription } from '@/app/actions/subscriptionActions';
 import { Button, Card, CardHeader, Field, Input, LoadError, Notice, PageHeader, PageSkeleton, Segments } from '@/components/ui';
 import { PAYMENT_METHODS } from '@/lib/config';
 import { useAct, useData } from '@/lib/data';
 import { formatDate } from '@/lib/dates';
 import { num, money } from '@/lib/format';
+import { changeEnd, daysLeft, subscriptionState } from '@/lib/subscription';
+import { copyText } from '@/lib/clipboard';
+import { SubscriptionHistory } from '@/components/SubscriptionHistory';
 import { cn } from '@/lib/utils';
 import { t, translate } from '@/lib/i18n';
 
@@ -24,8 +26,11 @@ export default function SubscriptionPage() {
   if (!data) return error ? <LoadError message={error.message} onRetry={() => mutate()} /> : <PageSkeleton />;
 
   const { request, plans, paymentNumber } = data;
+  const left = daysLeft(data.expiresAt);
+  const state = subscriptionState(data.expiresAt);
   const pending = request?.status === 'Pending';
   const plan = plans.find((item) => item.months === months) ?? plans[0];
+  const renewed = changeEnd(data.expiresAt, { type: 'months', months: plan.months });
   const length = (count: number) => (count === 1 ? t`1 month` : t`${num(count)} months`);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -34,16 +39,16 @@ export default function SubscriptionPage() {
       setTrxId('');
     }
   };
-  const copy = () => navigator.clipboard.writeText(paymentNumber).then(() => toast.success(t`Number copied`), () => toast.error(t`Could not copy`));
+  const copy = () => copyText(paymentNumber, t`Number copied`);
 
   return (
     <>
       <PageHeader title={t`Subscription`} hint={t`One subscription covers the whole mess`} />
       <div className="space-y-4">
-        {data.active ? (
-          <Notice tone="brand" icon={BadgeCheck} title={t`Active, ${num(data.daysLeft)} days left`}>{t`Valid until ${formatDate(data.expiresAt!)}. If you renew now, the new days are added on top.`}</Notice>
+        {left > 0 ? (
+          <Notice tone={state === 'ending' ? 'gold' : 'brand'} icon={state === 'ending' ? CalendarClock : BadgeCheck} title={t`Active, ${num(left)} days left`}>{t`Valid until ${formatDate(data.expiresAt!)}. If you renew now, the new days are added on top.`}</Notice>
         ) : (
-          <Notice tone="gold" icon={CircleAlert} title={data.expired ? t`Subscription ended` : t`No subscription yet`}>{t`You can still see the accounts. Adding or changing meals, deposits, expenses and notices needs a subscription.`}</Notice>
+          <Notice tone="gold" icon={CircleAlert} title={state === 'ended' ? t`Subscription ended` : t`No subscription yet`}>{t`You can still see the accounts. Adding or changing meals, deposits, expenses and notices needs a subscription.`}</Notice>
         )}
         {pending && (
           <Notice tone="info" icon={Hourglass} title={t`Payment is being checked`}>{length(request.months)}, {money(request.amount)}, {request.paymentMethod}, TrxID {request.trxId}</Notice>
@@ -83,11 +88,13 @@ export default function SubscriptionPage() {
                     <Field label={t`Number you paid from`}><Input required type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="01XXXXXXXXX" /></Field>
                     <Field label={t`Transaction ID (TrxID)`}><Input required maxLength={30} autoComplete="off" autoCapitalize="characters" value={trxId} onChange={(event) => setTrxId(event.target.value.toUpperCase())} /></Field>
                   </div>
+                  {renewed && <p className="text-[15px]">{t`After approval your mess is covered until ${formatDate(renewed)}.`}</p>}
                   <Button type="submit" busy={busy === 'pay'}>{t`Send for checking`}</Button>
                 </div>
               </form>
             </Card>
           )}
+          <div className="grid gap-4 *:min-w-0">
           {request && (
             <Card order={1} className="pb-5">
               <CardHeader title={t`Talk to support`} hint={`TrxID ${request.trxId}`} />
@@ -97,6 +104,13 @@ export default function SubscriptionPage() {
               </div>
             </Card>
           )}
+          {data.history.length > 0 && (
+            <Card order={2}>
+              <CardHeader title={t`History`} hint={t`Payments and changes of the end date`} />
+              <SubscriptionHistory rows={data.history} className="px-4 pb-2 sm:px-5" />
+            </Card>
+          )}
+          </div>
         </div>
       </div>
     </>
