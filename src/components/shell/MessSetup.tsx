@@ -1,23 +1,33 @@
 'use client';
 
 import { type FormEvent, useState } from 'react';
-import { Hourglass, LogOut, Mail, RefreshCw, ShieldAlert } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
+import { Headset, Hourglass, LogOut, Mail, RefreshCw, ShieldAlert } from 'lucide-react';
+import { useAuth, useMe } from '@/context/AuthContext';
 import { cancelJoin, createMess, joinMess } from '@/app/actions/messActions';
-import { Button, Card, Field, Input, Segments } from '@/components/ui';
+import { SupportChat } from '@/components/SupportChat';
+import { Button, Card, Field, Input, Modal, Segments } from '@/components/ui';
 import { SUPPORT_EMAIL } from '@/lib/config';
 import { useAct } from '@/lib/data';
+import { useLive } from '@/lib/use-live';
 import type { Me } from '@/lib/types';
 import { Logo } from './Logo';
 import { t } from '@/lib/i18n';
 
+/** Around the screens of someone who cannot enter a mess yet. Approval shows at once, and support is within reach. */
 function Frame({ children }: { children: React.ReactNode }) {
   const { signOut } = useAuth();
+  const me = useMe();
+  const [asking, setAsking] = useState(false);
+  useLive(me);
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center px-4 py-10">
       <Logo className="mb-6 size-14" />
       <Card order={0} className="w-full max-w-md p-6 sm:p-8">{children}</Card>
-      <Button variant="ghost" icon={LogOut} onClick={signOut} className="mt-4">{t`Log out`}</Button>
+      <div className="mt-4 flex gap-1">
+        <Button variant="ghost" icon={Headset} onClick={() => setAsking(true)}>{t`Support`}</Button>
+        <Button variant="ghost" icon={LogOut} onClick={signOut}>{t`Log out`}</Button>
+      </div>
+      <Modal open={asking} onClose={() => setAsking(false)} title={t`Support`}><div className="-mx-5 -mb-5 flex h-[65dvh] flex-col sm:h-[28rem]"><SupportChat /></div></Modal>
     </main>
   );
 }

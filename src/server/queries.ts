@@ -22,6 +22,8 @@ import User from '@/models/User';
 import { adminQueries } from './admin-queries';
 import { buildDays, buildReport } from './accounting';
 import { getPlatform } from './platform';
+import { supportQueries, unreadSupport } from './support';
+import { PERSON } from './chat';
 import {
   type Actor, AppError, type MessActor, isSubscribed, requireManager, requireMess, requirePermission, toPermissions,
 } from './session';
@@ -29,7 +31,6 @@ import {
 /* Queries return Mongo documents. NextResponse.json turns ids and dates into the strings lib/types describes. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-const PERSON = 'name role photoURL';
 const SLOTS = ['breakfast', 'lunch', 'dinner'] as const;
 const oid = (value: string) => new Types.ObjectId(value);
 const slotCounts = (row?: any): T.SlotCounts => ({
@@ -235,19 +236,21 @@ async function live(actor: Actor) {
   const messWide = actor.mess && actor.role !== 'Pending' && !actor.isSuperAdmin;
   const filter = messWide ? { $or: [mine, { messId: actor.mess!.id, userId: null }] } : mine;
 
-  const [notifications, direct, group] = await Promise.all([
+  const [notifications, direct, group, support] = await Promise.all([
     Notification.find(filter).sort({ createdAt: -1 }).limit(30).lean<any[]>(),
     actor.mess
       ? ChatMessage.countDocuments({ messId: actor.mess.id, isGroup: false, receiverId: actor.id, isRead: { $ne: true } })
       : 0,
     messWide
       ? ChatMessage.countDocuments({
-          messId: actor.mess!.id, isGroup: true, senderId: { $ne: actor.id }, createdAt: { $gt: actor.lastGroupChatRead },
+          messId: actor.mess!.id, isGroup: true, deletedAt: null, senderId: { $ne: actor.id }, createdAt: { $gt: actor.lastGroupChatRead },
         })
       : 0,
+    unreadSupport(actor),
   ]);
 
   return {
+    unreadSupport: support,
     unreadChat: direct + group,
     notifications: notifications.map((row) => ({
       _id: row._id,
@@ -340,14 +343,14 @@ async function chat(actor: Actor) {
     latest({ isGroup: true }, 100),
     latest({ isGroup: false, $or: [{ senderId: actor.id }, { receiverId: actor.id }] }, 300),
   ]);
-  return { group, direct };
+  return { group, direct, groupRead: actor.lastGroupChatRead };
 }
 
 async function subscription(actor: Actor) {
   requireMess(actor);
   const [mess, request, platform] = await Promise.all([
     Mess.findById(actor.mess.id).lean<any>(),
-    SubscriptionRequest.findOne({ messId: actor.mess.id }).sort({ createdAt: -1 }).lean(),
+    SubscriptionRequest.findOne({ messId: actor.mess.id }).select('-messages').sort({ createdAt: -1 }).lean(),
     getPlatform(),
   ]);
   const expiresAt = mess.subscriptionExpiresAt ? new Date(mess.subscriptionExpiresAt) : null;
@@ -377,7 +380,8 @@ async function manageMonths(actor: Actor) {
 export const queries: Record<string, (actor: Actor, params: URLSearchParams) => unknown> = {
   me, home, live, members, months: manageMonths, expenses, notices, ledger, reports, chat, subscription, bazaar, insights, polls,
   ...adminQueries,
+  ...supportQueries,
 };
 
 /** Data that changes only with the user, the mess or the day, so the browser's copy can be checked by its tag. */
-export const TAGGED = new Set(['home', 'live', 'members', 'months', 'expenses', 'notices', 'ledger', 'reports', 'chat', 'bazaar', 'insights', 'polls']);
+export const TAGGED = new Set(['me', 'home', 'live', 'members', 'months', 'expenses', 'notices', 'ledger', 'reports', 'chat', 'bazaar', 'insights', 'polls']);

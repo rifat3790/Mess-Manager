@@ -27,7 +27,7 @@ async function admin(actor: Actor) {
   const [messes, users, requests, lastMeals] = await Promise.all([
     Mess.find().populate('creatorId', 'name email').sort({ createdAt: -1 }).lean<any[]>(),
     User.find().select('name email role photoURL blocked messId createdAt').populate('messId', 'name').sort({ createdAt: -1 }).lean<any[]>(),
-    SubscriptionRequest.find().populate('messId', 'name code').populate('userId', 'name email').sort({ createdAt: -1 }).limit(300).lean(),
+    SubscriptionRequest.find().select('-messages').populate('messId', 'name code').populate('userId', 'name email').sort({ createdAt: -1 }).limit(300).lean(),
     Meal.aggregate([
       { $group: { _id: '$monthId', last: { $max: '$date' } } },
       { $lookup: { from: Month.collection.name, localField: '_id', foreignField: '_id', as: 'month' } },
@@ -129,7 +129,7 @@ async function adminMess(actor: Actor, params: URLSearchParams) {
   const [members, month, payments] = await Promise.all([
     User.find({ messId: id }).select('name email role').sort({ name: 1 }).lean<any[]>(),
     Month.findOne({ messId: id, isActive: true }).sort({ createdAt: -1 }).lean<any>(),
-    SubscriptionRequest.find({ messId: id }).sort({ createdAt: -1 }).limit(10).lean(),
+    SubscriptionRequest.find({ messId: id }).select('-messages').sort({ createdAt: -1 }).limit(10).lean(),
   ]);
   if (!month) return { members, payments, report: null, days: [] };
   const where = { monthId: month._id };

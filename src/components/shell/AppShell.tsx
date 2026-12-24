@@ -8,11 +8,12 @@ import { useAuth } from '@/context/AuthContext';
 import { useAccountPreferences } from '@/context/PreferencesContext';
 import { markNotificationsRead } from '@/app/actions/boardActions';
 import { Avatar, Button, Empty, IconButton, LoadError, Modal, PageSkeleton } from '@/components/ui';
-import { type DataKey, useAct, useData, usePrefetch } from '@/lib/data';
+import { type DataKey, instant, useAct, useData, usePrefetch } from '@/lib/data';
 import { formatAgo } from '@/lib/dates';
 import { num, ROLE_LABEL } from '@/lib/format';
 import type { Me } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { CallPanel } from './CallPanel';
 import { CommandPalette } from './CommandPalette';
 import { useInstall } from './InstallPrompt';
 import { LiveAlerts, PushPrompt } from './LiveAlerts';
@@ -23,6 +24,8 @@ import { navFor, type NavItem, tabsFor } from './nav';
 import { t, translate } from '@/lib/i18n';
 
 const PUBLIC = ['/login', '/register'];
+/** Pages that fill the screen and scroll inside, so that the field for writing is always in view. */
+const FULL_SCREEN = ['/chat', '/support', '/admin/support'];
 const never = () => () => {};
 /** False in the prerendered HTML and on the first paint, so cached data never causes a mismatch. */
 const useMounted = () => useSyncExternalStore(never, () => true, () => false);
@@ -76,6 +79,7 @@ function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
   const unread = live?.notifications.filter((item) => !item.read).length ?? 0;
   const unreadChat = pathname === '/chat' ? 0 : (live?.unreadChat ?? 0);
   const isAdmin = me.role === 'Super Admin';
+  const full = FULL_SCREEN.includes(pathname);
 
   useEffect(() => {
     if (isAdmin) return;
@@ -91,10 +95,10 @@ function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me._id]);
 
-  const badge = (href: string) => (href === '/chat' && unreadChat > 0 ? unreadChat : 0);
+  const badge = (href: string) => (href === '/chat' ? unreadChat : href.endsWith('/support') ? (live?.unreadSupport ?? 0) : 0);
 
   return (
-    <div className="flex min-h-dvh print:block">
+    <div className="group/shell flex min-h-dvh print:block">
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col bg-brand-950 text-white lg:flex print:hidden">
         <Brand me={me} />
         <nav className="flex-1 overflow-y-auto px-3 pb-4 [scrollbar-color:#24483d_transparent]">
@@ -110,7 +114,7 @@ function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
         <Account me={me} dark />
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cn('flex min-w-0 flex-1 flex-col', full && 'h-dvh')}>
         <header className="pt-safe sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur-md print:hidden">
           <div className="flex h-16 items-center gap-3 px-4 sm:px-6 xl:px-8">
             <Link href="/" className="flex min-w-0 items-center gap-2.5 lg:hidden">
@@ -131,22 +135,31 @@ function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
             </div>
           </div>
           {me.announcement && (
-            <p className="flex items-center justify-center gap-2 bg-brand-900 px-4 py-2 text-center text-[15px] text-white">
+            <p className={cn('flex items-center justify-center gap-2 bg-brand-900 px-4 py-2 text-center text-[15px] text-white', full && '[@media(max-height:560px)]:hidden')}>
               <Megaphone className="size-4 shrink-0 text-gold-400" aria-hidden /> {me.announcement}
             </p>
           )}
           <Offline />
         </header>
 
-        <main key={pathname} className="mx-auto w-full max-w-[112rem] flex-1 animate-enter px-4 pt-5 pb-28 sm:px-6 sm:pt-6 xl:px-8 lg:pb-12 print:max-w-none print:p-0">
-          <PushPrompt />
+        <main
+          key={pathname}
+          className={cn(
+            'mx-auto w-full max-w-[112rem] flex-1 animate-enter print:max-w-none print:p-0',
+            full
+              ? 'flex min-h-0 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-5 sm:pb-[calc(5.25rem+env(safe-area-inset-bottom))] xl:px-8 lg:pb-5 [@media(max-height:560px)]:group-has-[textarea:focus]/shell:pb-0'
+              : 'px-4 pt-5 pb-28 sm:px-6 sm:pt-6 xl:px-8 lg:pb-12',
+          )}
+        >
+          {!full && <PushPrompt />}
           {children}
         </main>
         <LiveAlerts />
+        <CallPanel />
       </div>
 
       {tabs.length > 0 && (
-        <nav aria-label={t`Main menu`} className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur-md lg:hidden print:hidden">
+        <nav aria-label={t`Main menu`} className="pb-safe [@media(max-height:560px)]:group-has-[textarea:focus]/shell:hidden fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur-md lg:hidden print:hidden">
           <div className="mx-auto grid h-16 max-w-lg grid-cols-5">
             {tabs.map((item) => (
               <Tab key={item.href} item={item} active={pathname === item.href} badge={badge(item.href)} />
@@ -179,6 +192,7 @@ function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
                 >
                   <Icon className="size-[18px] shrink-0 text-brand-600" aria-hidden />
                   <span className="truncate">{label}</span>
+                  {badge(href) > 0 && <CountBadge value={badge(href)} className="ml-auto" />}
                 </Link>
               ))}
             </div>
@@ -194,7 +208,7 @@ function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
         ) : (
           <>
             {unread > 0 && (
-              <Button variant="secondary" size="sm" icon={CheckCheck} busy={busy === 'read'} className="mb-2" onClick={() => act('read', markNotificationsRead)}>
+              <Button variant="secondary" size="sm" icon={CheckCheck} busy={busy === 'read'} className="mb-2" onClick={() => act('read', markNotificationsRead, undefined, instant('live', (data) => ({ ...data, notifications: data.notifications.map((item) => ({ ...item, read: true })) })))}>
                 {t`Mark all as read`}
               </Button>
             )}

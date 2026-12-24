@@ -41,7 +41,7 @@ export default function MembersPage() {
 
   return (
     <>
-      <PageHeader title={t`Member`} hint={t`${num(members.length)} people`}>
+      <PageHeader title={t`Members`} hint={t`${num(members.length)} people`}>
         <Button variant="secondary" icon={Copy} onClick={copyCode}>{t`Mess code`}{' '}<b className="font-semibold tracking-wider">{me.mess?.code}</b></Button>
       </PageHeader>
 

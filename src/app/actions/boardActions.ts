@@ -7,6 +7,7 @@ import Menu from '@/models/Menu';
 import MenuRating from '@/models/MenuRating';
 import Notice from '@/models/Notice';
 import Notification from '@/models/Notification';
+import User from '@/models/User';
 import { notify } from '@/server/notify';
 import { id, number, oneOf, run, text } from '@/server/run';
 import { AppError, requireMess, requirePermission, requireSubscription } from '@/server/session';
@@ -102,5 +103,6 @@ export async function markNotificationsRead() {
         ? Notification.updateMany({ messId: actor.mess.id, userId: null }, { $addToSet: { readBy: actor.id } })
         : null,
     ]);
-  });
+    await User.updateOne({ _id: actor.id }, { $inc: { readRev: 1 } });
+  }, null);
 }

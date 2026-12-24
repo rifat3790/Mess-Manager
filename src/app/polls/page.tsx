@@ -5,7 +5,7 @@ import { Check, Plus, Trash2, Vote, X } from 'lucide-react';
 import { closePoll, createPoll, deletePoll, vote } from '@/app/actions/pollActions';
 import { Badge, Button, Card, Confirm, type Confirmation, Empty, Field, IconButton, Input, LoadError, Modal, PageHeader, PageSkeleton } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
-import { useAct, useData } from '@/lib/data';
+import { instant, useAct, useData } from '@/lib/data';
 import { formatAgo } from '@/lib/dates';
 import { isManager, num } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -61,7 +61,8 @@ export default function PollsPage() {
 
 function PollCard({ poll, order, onConfirm }: { poll: Poll; order: number; onConfirm: (value: Confirmation) => void }) {
   const me = useMe();
-  const { act, busy } = useAct();
+  const { act } = useAct();
+  const change = (update: (item: Poll) => Poll) => instant('polls', (list) => list.map((item) => (item._id === poll._id ? update(item) : item)));
   const total = poll.options.reduce((sum, option) => sum + option.votes.length, 0);
   const most = Math.max(...poll.options.map((option) => option.votes.length));
   const owner = isManager(me) || poll.createdBy?._id === me._id;
@@ -81,7 +82,13 @@ function PollCard({ poll, order, onConfirm }: { poll: Poll; order: number; onCon
           return (
             <li key={option._id}>
               <button
-                type="button" disabled={poll.closed || !!busy} aria-pressed={mine} onClick={() => act(option._id, () => vote(poll._id, option._id))}
+                type="button" disabled={poll.closed} aria-pressed={mine} onClick={() => act(option._id, () => vote(poll._id, option._id), undefined, change((item) => ({
+                  ...item,
+                  options: item.options.map((row) => {
+                    const others = row.votes.filter((person) => person._id !== me._id);
+                    return { ...row, votes: row._id === option._id ? [...others, { _id: me._id, name: me.name }] : others };
+                  }),
+                })))}
                 title={option.votes.map((person) => person.name).join(', ')}
                 className={cn('relative flex min-h-11 w-full items-center gap-2 overflow-hidden rounded-control border px-3.5 py-2 text-left transition active:scale-[0.99]', mine ? 'border-brand-600' : 'border-line enabled:hover:border-brand-300')}
               >
@@ -98,8 +105,8 @@ function PollCard({ poll, order, onConfirm }: { poll: Poll; order: number; onCon
         {t`${num(total)} votes`}
         {owner && (
           <span className="flex">
-            {!poll.closed && <Button size="sm" variant="ghost" busy={busy === 'close'} onClick={() => act('close', () => closePoll(poll._id), t`Poll closed`)}>{t`Close poll`}</Button>}
-            <IconButton icon={Trash2} label={t`Delete`} danger onClick={() => onConfirm({ title: t`Delete this poll?`, message: poll.question, action: t`Delete it`, run: () => act('delete', () => deletePoll(poll._id), t`Poll deleted`) })} />
+            {!poll.closed && <Button size="sm" variant="ghost" onClick={() => act('close', () => closePoll(poll._id), t`Poll closed`, change((item) => ({ ...item, closed: true })))}>{t`Close poll`}</Button>}
+            <IconButton icon={Trash2} label={t`Delete`} danger onClick={() => onConfirm({ title: t`Delete this poll?`, message: poll.question, action: t`Delete it`, run: () => act('delete', () => deletePoll(poll._id), t`Poll deleted`, instant('polls', (list) => list.filter((item) => item._id !== poll._id))) })} />
           </span>
         )}
       </footer>

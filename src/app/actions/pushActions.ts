@@ -26,8 +26,9 @@ export async function saveDevice(input: { endpoint: string; keys: { p256dh: stri
       { $set: { userId: actor.id, keys: { p256dh, auth }, language: oneOf(language, ['en', 'bn'] as const), createdAt: new Date() } },
       { upsert: true },
     );
-    const extra = await PushDevice.find({ userId: actor.id }).sort({ createdAt: -1 }).skip(MAX_DEVICES).distinct('_id');
-    if (extra.length) await PushDevice.deleteMany({ _id: { $in: extra } });
+    // Not distinct(): it ignores skip and would name every device.
+    const extra = await PushDevice.find({ userId: actor.id }).sort({ createdAt: -1 }).skip(MAX_DEVICES).select('_id').lean();
+    if (extra.length) await PushDevice.deleteMany({ _id: { $in: extra.map((row) => row._id) } });
   }, null);
 }
 
@@ -39,6 +40,7 @@ export async function removeDevice(endpoint: string) {
 
 export async function sendTestNotification() {
   return run(async (actor) => {
-    await push([actor.id], { title: 'Notifications are on', body: 'You will hear about meals, deposits, expenses and messages here.', url: '/profile', tag: 'test' });
+    const sent = await push([actor.id], { title: 'Notifications are on', body: 'You will hear about meals, deposits, expenses and messages here.', url: '/profile', tag: `test-${Date.now()}` });
+    return { sent };
   }, null);
 }

@@ -5,7 +5,7 @@ import { AlarmClock, Check, Clock, X } from 'lucide-react';
 import { answerMealRequest, requestMeals } from '@/app/actions/mealRequestActions';
 import { setMyMeals } from '@/app/actions/recordActions';
 import { Avatar, Button, Card, CardHeader, IconButton, Segments, Stepper } from '@/components/ui';
-import { useAct } from '@/lib/data';
+import { instant, useAct } from '@/lib/data';
 import { dayStart, formatClock, formatDay, formatLongDay, isPast } from '@/lib/dates';
 import { num, SLOTS } from '@/lib/format';
 import type { DayMeals, Home, MealRequest, SlotCounts } from '@/lib/types';
@@ -83,6 +83,8 @@ export function MealPlanner({ meals, direct, cutoff }: { meals: Home['myMeals'];
   );
 }
 
+const without = (id: string) => instant('home', (home) => ({ ...home, mealRequests: home.mealRequests.filter((item) => item._id !== id) }));
+
 export function MealRequests({ requests }: { requests: MealRequest[] }) {
   const { act, busy } = useAct();
   if (!requests.length) return null;
@@ -97,8 +99,8 @@ export function MealRequests({ requests }: { requests: MealRequest[] }) {
               <p className="truncate font-medium text-ink">{request.userId?.name ?? t`Former member`}</p>
               <p className="text-sm text-muted">{formatDay(request.date)}: {describe(request)}</p>
             </div>
-            <IconButton icon={X} label={t`Reject`} danger busy={busy === `no${request._id}`} onClick={() => act(`no${request._id}`, () => answerMealRequest(request._id, false), t`Request rejected`)} />
-            <Button size="sm" icon={Check} busy={busy === `yes${request._id}`} onClick={() => act(`yes${request._id}`, () => answerMealRequest(request._id, true), t`Meals added to the account`)}>
+            <IconButton icon={X} label={t`Reject`} danger busy={busy === `no${request._id}`} onClick={() => act(`no${request._id}`, () => answerMealRequest(request._id, false), t`Request rejected`, without(request._id))} />
+            <Button size="sm" icon={Check} busy={busy === `yes${request._id}`} onClick={() => act(`yes${request._id}`, () => answerMealRequest(request._id, true), t`Meals added to the account`, without(request._id))}>
               {t`Approve`}
             </Button>
           </li>

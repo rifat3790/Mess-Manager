@@ -8,7 +8,7 @@ import {
   PageSkeleton, Segments, Select,
 } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
-import { useAct, useData } from '@/lib/data';
+import { instant, useAct, useData } from '@/lib/data';
 import { dayKey, formatDay } from '@/lib/dates';
 import { num, can, EXPENSE_LABEL, EXPENSE_TONE, money, parseNumber } from '@/lib/format';
 import type { Expense, ExpenseType } from '@/lib/types';
@@ -66,7 +66,7 @@ export default function ExpensePage() {
   const askDelete = (expense: Expense) =>
     setConfirm({
       title: t`Delete this expense?`, message: t`${expense.description}, ${money(expense.amount)}. Everyone's account will be worked out again.`, action: t`Delete it`,
-      run: () => act('delete', () => deleteRecord('expense', expense._id), t`Expense deleted`),
+      run: () => act('delete', () => deleteRecord('expense', expense._id), t`Expense deleted`, instant('expenses', (list) => list.filter((item) => item._id !== expense._id))),
     });
 
   return (

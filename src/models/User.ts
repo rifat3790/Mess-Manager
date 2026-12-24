@@ -15,6 +15,8 @@ export interface IUser extends Document {
     canManageNotices: boolean;
     canManageBazaar: boolean;
   };
+  readRev?: number;
+  lastSeen?: Date;
   blocked?: boolean;
   language?: 'en' | 'bn';
   theme?: 'light' | 'dark' | 'system';
@@ -36,6 +38,10 @@ const UserSchema: Schema = new Schema({
     canManageNotices: { type: Boolean, default: false },
     canManageBazaar: { type: Boolean, default: false }
   },
+  /** Last time the app was open. */
+  lastSeen: { type: Date },
+  /** Raised when something changes that only this person sees. */
+  readRev: { type: Number, default: 0 },
   blocked: { type: Boolean, default: false },
   language: { type: String, enum: ['en', 'bn'] },
   theme: { type: String, enum: ['light', 'dark', 'system'] },

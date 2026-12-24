@@ -1,5 +1,6 @@
 'use server';
 
+import { Types } from 'mongoose';
 import Poll from '@/models/Poll';
 import { notify } from '@/server/notify';
 import { id, run, text } from '@/server/run';
@@ -29,9 +30,15 @@ export async function vote(pollId: string, optionId: string) {
   return run(async (actor) => {
     requireMess(actor);
     const filter = { _id: id(pollId), messId: actor.mess.id, closed: false, 'options._id': id(optionId) };
-    if (!(await Poll.exists(filter))) throw new AppError('This poll is closed.');
-    await Poll.updateOne(filter, { $pull: { 'options.$[].votes': actor.id } });
-    await Poll.updateOne(filter, { $addToSet: { 'options.$.votes': actor.id } });
+    const voter = new Types.ObjectId(actor.id);
+    const others = { $filter: { input: '$$option.votes', cond: { $ne: ['$$this', voter] } } };
+    const votes = { $cond: [{ $eq: ['$$option._id', new Types.ObjectId(optionId)] }, { $concatArrays: [others, [voter]] }, others] };
+    const { matchedCount } = await Poll.updateOne(
+      filter,
+      [{ $set: { options: { $map: { input: '$options', as: 'option', in: { $mergeObjects: ['$$option', { votes }] } } } } }],
+      { updatePipeline: true },
+    );
+    if (!matchedCount) throw new AppError('This poll is closed.');
   });
 }
 

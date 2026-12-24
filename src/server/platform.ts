@@ -4,6 +4,7 @@ import type { PlatformSettings } from '@/lib/types';
 import AdminLog from '@/models/AdminLog';
 import Mess from '@/models/Mess';
 import Platform from '@/models/Platform';
+import { messChannel, publish } from './hub';
 import type { Actor } from './session';
 
 const FRESH_MS = 15_000;
@@ -39,8 +40,12 @@ export async function log(actor: Actor, action: string, detail = '') {
 }
 
 /**
- * Every change to a mess raises its counter. The counter is part of the ETag, so a browser
- * that asks again gets "nothing new" without any of the accounts being read.
+ * Every change to a mess raises a counter. The counter is part of the ETag, so a browser that asks
+ * again gets "nothing new" without any of the accounts being read. Connected browsers are told at once.
  */
-export const touch = (messId: unknown, counter: 'rev' | 'chatRev' = 'rev') =>
-  Mess.updateOne({ _id: messId }, { $inc: { [counter]: 1 } });
+export async function touch(messId: unknown, counter: Counter = 'rev') {
+  const mess = await Mess.findByIdAndUpdate(messId, { $inc: { [counter]: 1 } }, { returnDocument: 'after' }).select(counter).lean();
+  if (mess) publish([messChannel(messId)], { kind: KINDS[counter] }, `${messId}:${counter}:${mess[counter]}`);
+}
+export type Counter = 'rev' | 'chatRev' | 'noteRev';
+const KINDS = { rev: 'all', chatRev: 'chat', noteRev: 'note' } as const;

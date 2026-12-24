@@ -9,7 +9,7 @@ import {
 } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
 import { downloadCsv } from '@/lib/csv';
-import { useAct, useData } from '@/lib/data';
+import { instant, useAct, useData } from '@/lib/data';
 import { dayKey, formatDate, formatLongDay } from '@/lib/dates';
 import { num, can, EXPENSE_LABEL, EXPENSE_TONE, money, parseNumber, SLOTS } from '@/lib/format';
 import type { LedgerEntry, SlotCounts } from '@/lib/types';
@@ -88,7 +88,7 @@ export default function LedgerPage() {
   const askDelete = (entry: LedgerEntry) =>
     setConfirm({
       title: t`Delete from ${KINDS[entry.kind].label}?`, message: t`${nameOf(entry)}, ${formatDate(entry.date)}, ${amountOf(entry)}. Everyone's account will be worked out again.`,
-      action: t`Delete it`, run: () => act('delete', () => deleteRecord(entry.kind, entry._id), t`Entry deleted`),
+      action: t`Delete it`, run: () => act('delete', () => deleteRecord(entry.kind, entry._id), t`Entry deleted`, instant('ledger', (list) => list.filter((item) => item._id !== entry._id))),
     });
 
   return (

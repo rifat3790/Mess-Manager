@@ -1,10 +1,10 @@
 'use client';
 
 import { type FormEvent, useState } from 'react';
-import { BadgeCheck, CircleAlert, CircleX, Copy, Hourglass } from 'lucide-react';
+import Link from 'next/link';
+import { BadgeCheck, CircleAlert, CircleX, Copy, Headset, Hourglass } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { requestSubscription } from '@/app/actions/subscriptionActions';
-import { SupportThread } from '@/components/SupportThread';
 import { Button, Card, CardHeader, Field, Input, LoadError, Notice, PageHeader, PageSkeleton, Segments } from '@/components/ui';
 import { PAYMENT_METHODS } from '@/lib/config';
 import { useAct, useData } from '@/lib/data';
@@ -89,9 +89,12 @@ export default function SubscriptionPage() {
             </Card>
           )}
           {request && (
-            <Card order={1} className="px-0 pb-4">
+            <Card order={1} className="pb-5">
               <CardHeader title={t`Talk to support`} hint={`TrxID ${request.trxId}`} />
-              <div className="px-4 sm:px-5"><SupportThread request={request} asAdmin={false} /></div>
+              <div className="px-4 sm:px-5">
+                <p>{t`Ask about this payment or anything else. Only you and support can read your messages.`}</p>
+                <Link href="/support" className="mt-4 inline-flex h-11 items-center gap-2 rounded-control bg-brand-600 px-4 font-medium text-white transition hover:bg-brand-hover active:scale-[0.98]"><Headset className="size-[18px]" aria-hidden />{t`Write to support`}</Link>
+              </div>
             </Card>
           )}
         </div>

@@ -8,6 +8,7 @@ const loading = PageSkeleton;
 const SECTIONS = {
   analytics: dynamic(() => import('@/components/admin/Analytics'), { loading }),
   payments: dynamic(() => import('@/components/admin/Payments'), { loading }),
+  support: dynamic(() => import('@/components/admin/Support'), { loading }),
   messes: dynamic(() => import('@/components/admin/Messes'), { loading }),
   users: dynamic(() => import('@/components/admin/Users'), { loading }),
   broadcast: dynamic(() => import('@/components/admin/Broadcast'), { loading }),

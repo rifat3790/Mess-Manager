@@ -8,7 +8,7 @@ import {
   Select, Stepper,
 } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
-import { useAct, useData } from '@/lib/data';
+import { instant, useAct, useData } from '@/lib/data';
 import { dayKey, formatDay } from '@/lib/dates';
 import { num, can } from '@/lib/format';
 import type { Schedule } from '@/lib/types';
@@ -118,7 +118,7 @@ export default function BazaarPage() {
                         icon={Trash2} label={t`Delete`} danger
                         onClick={() => setConfirm({
                           title: t`Delete this date?`, message: `${row.userId?.name ?? t`Former member`}, ${range(row)}`, action: t`Delete it`,
-                          run: () => act('delete', () => deleteBazaar(row._id), t`Date deleted`),
+                          run: () => act('delete', () => deleteBazaar(row._id), t`Date deleted`, instant('bazaar', (list) => list.filter((item) => item._id !== row._id))),
                         })}
                       />
                     </div>

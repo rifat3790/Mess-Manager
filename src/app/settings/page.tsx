@@ -4,7 +4,7 @@ import { type FormEvent, useState } from 'react';
 import { useAuth, useMe } from '@/context/AuthContext';
 import { deleteMess, updateMess } from '@/app/actions/messActions';
 import { Button, Card, Denied, Field, Input, Modal, PageHeader, Switch } from '@/components/ui';
-import { useAct } from '@/lib/data';
+import { instant, useAct } from '@/lib/data';
 import { isManager } from '@/lib/format';
 import type { TabKey } from '@/lib/types';
 import { t } from '@/lib/i18n';
@@ -61,7 +61,7 @@ export default function SettingsPage() {
           <h2 className="text-base">{t`What members can see`}</h2>
           <div className="divide-y divide-line">
             {TABS.map(({ key, ...tab }) => (
-              <Switch key={key} {...tab} checked={mess.visibleTabs[key] !== false} disabled={busy === key} onChange={(value) => act(key, () => updateMess({ visibleTabs: { [key]: value } }))} />
+              <Switch key={key} {...tab} checked={mess.visibleTabs[key] !== false} disabled={busy === key} onChange={(value) => act(key, () => updateMess({ visibleTabs: { [key]: value } }), undefined, instant('me', (person) => (person.mess ? { ...person, mess: { ...person.mess, visibleTabs: { ...person.mess.visibleTabs, [key]: value } } } : person)))} />
             ))}
           </div>
         </Card>

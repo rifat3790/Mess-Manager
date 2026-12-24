@@ -1,17 +1,17 @@
 import 'server-only';
 import type { Result } from '@/lib/types';
 import { actorStore } from './notify';
-import { touch } from './platform';
+import { type Counter, touch } from './platform';
 import { type Actor, AppError, getActor } from './session';
 
 /** Runs a mutation for the verified user and turns errors into a safe result. */
 export async function run<T extends object = object>(
   work: (actor: Actor) => Promise<T | void>,
-  counter: 'rev' | 'chatRev' | null = 'rev',
+  counter: Counter | null = 'rev',
 ): Promise<Result<T>> {
   try {
     const actor = await getActor();
-    const data = await actorStore.run(actor.id, () => work(actor));
+    const data = await actorStore.run({ id: actor.id, messId: counter === 'rev' ? actor.mess?.id : undefined }, () => work(actor));
     if (counter && actor.mess) await touch(actor.mess.id, counter);
     return { success: true, ...(data ? plain(data) : {}) } as Result<T>;
   } catch (error) {

@@ -1,5 +1,5 @@
 import {
-  Archive, BookOpenText, Building2, CalendarRange, ChartColumn, ChartNoAxesCombined, ClipboardList, Crown, Database, History, House,
+  Archive, BookOpenText, Headset, Building2, CalendarRange, ChartColumn, ChartNoAxesCombined, ClipboardList, Crown, Database, History, House,
   type LucideIcon, Megaphone, MessagesSquare, ReceiptText, Settings, ShoppingBasket, SlidersHorizontal, UserRound, UsersRound,
   UtensilsCrossed, Vote, Wallet, WalletCards,
 } from 'lucide-react';
@@ -24,6 +24,7 @@ function adminNav(): NavGroup[] {
       title: t`Manage`,
       items: [
         { href: '/admin/payments', label: t`Payments`, icon: ReceiptText },
+        { href: '/admin/support', label: t`Support`, icon: Headset },
         { href: '/admin/messes', label: t`Messes`, icon: Building2 },
         { href: '/admin/users', label: t`Users`, icon: UsersRound },
         { href: '/admin/broadcast', label: t`Send message`, icon: Megaphone },
@@ -78,6 +79,7 @@ export function navFor(me: Me): NavGroup[] {
         { href: '/members', label: t`Members`, icon: UsersRound },
         ...when(manager, { href: '/month/manage', label: t`Months`, icon: CalendarRange }),
         { href: '/subscription', label: t`Subscription`, icon: Crown },
+        { href: '/support', label: t`Support`, icon: Headset },
         ...when(manager, { href: '/settings', label: t`Mess settings`, icon: Settings }),
         { href: '/profile', label: t`My profile`, icon: UserRound },
       ],
@@ -90,7 +92,7 @@ export function tabsFor(me: Me): NavItem[] {
   const all = navFor(me).flatMap((group) => group.items);
   const wanted =
     me.role === 'Super Admin'
-      ? ['/', '/admin/analytics', '/admin/payments', '/admin/messes']
+      ? ['/', '/admin/analytics', '/admin/payments', '/admin/support']
       : ['/', can(me, 'canManageMeals') ? '/meal' : '/bazaar', all.some((item) => item.href === '/ledger') ? '/ledger' : '/notice', '/chat'];
   const short: Record<string, string> = { '/bazaar': t`Bazaar`, '/notice': t`Notices` };
   return wanted.flatMap((href) => all.filter((item) => item.href === href)).map((item) => ({ ...item, label: short[item.href] ?? item.label }));

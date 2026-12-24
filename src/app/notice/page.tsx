@@ -7,7 +7,7 @@ import {
   Button, Card, Confirm, type Confirmation, Empty, Field, IconButton, Input, LoadError, Modal, PageHeader, PageSkeleton, SearchInput, Textarea,
 } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
-import { useAct, useData } from '@/lib/data';
+import { instant, useAct, useData } from '@/lib/data';
 import { formatDate } from '@/lib/dates';
 import { num, can } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -55,7 +55,7 @@ export default function NoticePage() {
                         icon={Trash2} label={t`Delete`} danger
                         onClick={() => setConfirm({
                           title: t`Delete this notice?`, message: t`"${notice.title}" will be deleted for everyone.`, action: t`Delete it`,
-                          run: () => act('delete', () => deleteNotice(notice._id), t`Notice deleted`),
+                          run: () => act('delete', () => deleteNotice(notice._id), t`Notice deleted`, instant('notices', (list) => list.filter((item) => item._id !== notice._id))),
                         })}
                       />
                     </div>
@@ -71,7 +71,7 @@ export default function NoticePage() {
                 {read ? (
                   <span className="flex h-9 items-center gap-1.5 text-[15px] font-medium text-brand-700"><CheckCheck className="size-4" aria-hidden />{' '}{t`You have read this`}</span>
                 ) : (
-                  <Button size="sm" variant="secondary" icon={Check} busy={busy === notice._id} onClick={() => act(notice._id, () => acknowledgeNotice(notice._id))}>{t`Mark as read`}</Button>
+                  <Button size="sm" variant="secondary" icon={Check} busy={busy === notice._id} onClick={() => act(notice._id, () => acknowledgeNotice(notice._id), undefined, instant('notices', (list) => list.map((item) => (item._id === notice._id ? { ...item, acknowledgedBy: [...item.acknowledgedBy, me] } : item))))}>{t`Mark as read`}</Button>
                 )}
               </footer>
             </Card>

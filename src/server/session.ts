@@ -60,6 +60,7 @@ export interface Actor {
   isSuperAdmin: boolean;
   isManager: boolean;
   lastGroupChatRead: Date;
+  readRev: number;
   language?: Language;
   theme?: Theme;
   mess: {
@@ -72,6 +73,7 @@ export interface Actor {
     mealCutoff: string;
     rev: number;
     chatRev: number;
+    noteRev: number;
   } | null;
 }
 
@@ -96,12 +98,16 @@ export async function getActor(): Promise<Actor> {
   }
 
   await connectToDatabase();
-  const user = await User.findOne({ firebaseUid: identity.uid }).populate({ path: 'messId', model: Mess }).lean();
+  // The person and their mess in one trip to the database. This runs for every request.
+  const [user] = await User.aggregate([
+    { $match: { firebaseUid: identity.uid } },
+    { $lookup: { from: Mess.collection.name, localField: 'messId', foreignField: '_id', as: 'mess' } },
+  ]);
   if (!user) throw new AppError('Account not found.', 401);
 
   if (user.blocked) throw new AppError('This account has been blocked. Contact support.', 403);
 
-  const mess = user.messId;
+  const mess = user.mess[0] ?? null;
   return {
     id: String(user._id),
     name: user.name,
@@ -112,6 +118,7 @@ export async function getActor(): Promise<Actor> {
     isSuperAdmin: user.role === 'Super Admin',
     isManager: user.role === 'Manager',
     lastGroupChatRead: user.lastGroupChatRead ?? new Date(0),
+    readRev: user.readRev ?? 0,
     language: user.language,
     theme: user.theme,
     mess: mess && {
@@ -124,6 +131,7 @@ export async function getActor(): Promise<Actor> {
       mealCutoff: mess.mealCutoff ?? '',
       rev: mess.rev ?? 0,
       chatRev: mess.chatRev ?? 0,
+      noteRev: mess.noteRev ?? 0,
     },
   };
 }

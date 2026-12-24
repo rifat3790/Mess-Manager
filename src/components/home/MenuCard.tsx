@@ -4,7 +4,7 @@ import { type FormEvent, useState } from 'react';
 import { MoonStar, PencilLine, Star, Sun, Sunrise } from 'lucide-react';
 import { rateMenu, saveMenu } from '@/app/actions/boardActions';
 import { Button, Card, CardHeader, Field, IconButton, Input, Modal } from '@/components/ui';
-import { useAct } from '@/lib/data';
+import { instant, useAct } from '@/lib/data';
 import { num, SLOTS } from '@/lib/format';
 import type { MenuInfo, Slot } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -42,7 +42,7 @@ export function MenuCard({ info, canEdit }: { info: MenuInfo; canEdit: boolean }
                 <p className={cn('break-words', dish ? 'font-medium text-ink' : 'text-muted')}>{dish || t`Not set yet`}</p>
               </div>
               {dish && (
-                <Rating label={slot.label} value={info.mine[slot.key]} disabled={busy === slot.key} onRate={(value) => act(slot.key, () => rateMenu(slot.key, value))} />
+                <Rating label={slot.label} value={info.mine[slot.key]} disabled={busy === slot.key} onRate={(value) => act(slot.key, () => rateMenu(slot.key, value), undefined, instant('home', (home) => ({ ...home, menu: { ...home.menu, mine: { ...home.menu.mine, [slot.key]: value } } })))} />
               )}
             </li>
           );

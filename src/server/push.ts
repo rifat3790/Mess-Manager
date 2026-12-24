@@ -30,24 +30,28 @@ export interface PushMessage {
   url: string;
   /** A newer notification with the same tag replaces the older one. */
   tag?: string;
+  /** A ringing call. Useless a minute later. */
+  call?: boolean;
 }
 
-/** Sends to every device of these people, each in its own language. */
+/** Sends to every device of these people, each in its own language. Returns how many devices accepted it. */
 export async function push(userIds: string[], message: PushMessage) {
-  if (!userIds.length) return;
+  if (!userIds.length) return 0;
   try {
     const devices = await PushDevice.find({ userId: { $in: userIds } }).lean();
-    if (!devices.length) return;
+    if (!devices.length) return 0;
     const { publicKey, privateKey } = await pushKeys();
     const gone: unknown[] = [];
+    let sent = 0;
     await Promise.all(
       devices.map(async (device) => {
         const language = device.language as Language;
         const payload = { ...message, title: translate(message.title, language), body: translate(message.body, language) };
         try {
           await webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys! }, JSON.stringify(payload), {
-            vapidDetails: { subject: `mailto:${SUPPORT_EMAIL}`, publicKey, privateKey }, TTL: 86_400, urgency: 'high', timeout: 8000,
+            vapidDetails: { subject: `mailto:${SUPPORT_EMAIL}`, publicKey, privateKey }, TTL: message.call ? 40 : 86_400, urgency: 'high', timeout: 8000,
           });
+          sent += 1;
         } catch (error) {
           // The person uninstalled the app or turned notifications off.
           if ([404, 410].includes((error as { statusCode?: number }).statusCode ?? 0)) gone.push(device._id);
@@ -56,7 +60,9 @@ export async function push(userIds: string[], message: PushMessage) {
       }),
     );
     if (gone.length) await PushDevice.deleteMany({ _id: { $in: gone } });
+    return sent;
   } catch (error) {
     console.error('Push failed', error);
+    return 0;
   }
 }

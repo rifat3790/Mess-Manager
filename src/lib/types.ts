@@ -219,9 +219,68 @@ export interface Poll {
   options: { _id: string; text: string; votes: { _id: string; name: string }[] }[];
 }
 
+/** What changed: everything, only the chat, or only the notifications. */
+export type LiveKind = 'all' | 'chat' | 'note';
+
+export interface CallInfo {
+  _id: string;
+  isGroup: boolean;
+  caller: Person;
+  /** Ids of those in the call. */
+  people: string[];
+  invited: string[];
+}
+/** Connection details that two phones exchange. */
+export interface CallSignal {
+  sdp?: { type: 'offer' | 'answer'; sdp?: string };
+  candidates?: { candidate?: string; sdpMid?: string | null; sdpMLineIndex?: number | null }[];
+  /** The other side should connect again. */
+  restart?: boolean;
+}
+export type CallEvent = { kind: 'call' } & (
+  | { type: 'ring'; call: CallInfo }
+  | { type: 'answered'; callId: string; device: string }
+  | { type: 'joined'; callId: string; userId: string }
+  | { type: 'left'; callId: string; userId: string }
+  | { type: 'signal'; callId: string; from: string; data: CallSignal }
+  | { type: 'ended'; callId: string; reason: 'ended' | 'declined' | 'missed' }
+);
+
+/** What the open connection to the server can say. */
+export type LiveEvent =
+  | { kind: LiveKind }
+  | { kind: 'message'; message: ChatMessage }
+  | { kind: 'read'; by: string }
+  | { kind: 'typing'; by: string; name: string; room: string }
+  | { kind: 'support'; userId: string; message?: SupportMessage }
+  | CallEvent;
+
+export interface SupportMessage {
+  _id: string;
+  clientId: string;
+  fromSupport: boolean;
+  text: string;
+  isRead: boolean;
+  createdAt: string;
+  /** Only in old messages, and only for support. */
+  senderName?: string;
+}
+export interface SupportThread {
+  _id: string;
+  name: string;
+  email: string;
+  photoURL?: string;
+  messName: string | null;
+  text: string;
+  fromSupport: boolean;
+  at: string;
+  unread: number;
+}
+
 export interface Live {
   notifications: Notification[];
   unreadChat: number;
+  unreadSupport: number;
 }
 
 export interface ChatMessage {
@@ -231,11 +290,19 @@ export interface ChatMessage {
   message: string;
   isRead: boolean;
   createdAt: string;
+  /** Made by the sender's browser, so that a message sent twice is saved once. */
+  clientId?: string;
+  replyTo?: { _id: string; name: string; text: string };
+  /** This line stands for a call. */
+  call?: { answered: boolean; seconds: number };
+  deletedAt?: string;
 }
 
 export interface Chat {
   group: ChatMessage[];
   direct: ChatMessage[];
+  /** When this person last read the group chat. */
+  groupRead: string;
 }
 
 export interface SubscriptionRequest {
@@ -250,7 +317,6 @@ export interface SubscriptionRequest {
   status: 'Pending' | 'Approved' | 'Rejected';
   adminNote?: string;
   createdAt: string;
-  messages: { senderRole: 'Super Admin' | 'User'; senderName: string; text: string; createdAt: string }[];
 }
 
 export interface Subscription {

@@ -1,36 +1,72 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { BellRing, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useSWRConfig } from 'swr';
 import { Button, IconButton } from '@/components/ui';
+import { useMe } from '@/context/AuthContext';
+import { checkCalls } from '@/lib/call';
 import { useAct, useData } from '@/lib/data';
+import { GROUP, isViewing, roomOf } from '@/lib/messages';
 import { t, translate } from '@/lib/i18n';
 import { enablePush, pushState, refreshPush } from '@/lib/push';
 import { chime, unlockSound } from '@/lib/sound';
-import type { Live } from '@/lib/types';
+import { useLive } from '@/lib/use-live';
+import type { ChatMessage, Live } from '@/lib/types';
 
 const ASK_KEY = 'push_ask_after';
 const ASK_AGAIN_MS = 5 * 86_400_000;
+const ANNOUNCED_MS = 8000;
+const isSupport = (url: string) => /^\/(admin\/)?support/.test(url);
 
 /** Sound and a message on screen when something happens while the app is open. */
 export function LiveAlerts() {
   const router = useRouter();
   const pathname = usePathname();
-  const { data: live } = useData('live', 15_000);
+  const { data: live } = useData('live', 10_000);
   const { mutate } = useSWRConfig();
   const seen = useRef<Live | null>(null);
 
+  const me = useMe();
+
+  const say = useCallback(
+    (title: string, body: string, url: string) => {
+      chime();
+      toast(
+        (box) => (
+          <button type="button" className="text-left" onClick={() => { toast.dismiss(box.id); router.push(url); }}>
+            <span className="block font-semibold">{title}</span>
+            <span className="line-clamp-2 block text-sm opacity-80">{body}</span>
+          </button>
+        ),
+        { id: 'live', icon: <BellRing className="ring-bell size-5 shrink-0 text-gold-400" aria-hidden />, duration: 5000 },
+      );
+    },
+    [router],
+  );
+  /** When a message last made its own alert, so that the raised count does not make a second one. */
+  const announced = useRef(0);
+  useLive(me, useCallback((message: ChatMessage) => {
+    const room = roomOf(message, me._id);
+    announced.current = Date.now();
+    if (isViewing(room)) return;
+    say(room === GROUP ? `${message.senderId?.name ?? ''} (${t`Group chat`})` : (message.senderId?.name ?? ''), message.message, room === GROUP ? '/chat' : `/chat?with=${room}`);
+  }, [me._id, say]));
+
+  useEffect(() => void checkCalls(), []);
   useEffect(unlockSound, []);
   useEffect(() => void refreshPush().catch(() => {}), []);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     const receive = ({ data }: MessageEvent) => {
-      if (data?.type === 'push') void mutate(() => true);
-      if (data?.type === 'open') router.push(new URL(data.url).pathname);
+      if (data?.type === 'push') {
+        void mutate('live');
+        void checkCalls();
+      }
+      if (data?.type === 'open') router.push(data.url.replace(location.origin, ''));
     };
     navigator.serviceWorker.addEventListener('message', receive);
     return () => navigator.serviceWorker.removeEventListener('message', receive);
@@ -44,25 +80,12 @@ export function LiveAlerts() {
     const known = new Set(before.notifications.map((item) => item._id));
     const fresh = live.notifications.filter((item) => !item.read && !known.has(item._id));
     const newChat = live.unreadChat > before.unreadChat;
-    if (fresh.length || newChat) chime();
-    if (fresh.length) {
-      const [first] = fresh;
-      toast(
-        (box) => (
-          <button type="button" className="text-left" onClick={() => { toast.dismiss(box.id); router.push(first.url); }}>
-            <span className="block font-semibold">{translate(first.title)}</span>
-            <span className="line-clamp-2 block text-sm opacity-80">{translate(first.message)}</span>
-          </button>
-        ),
-        { id: 'live', icon: <BellRing className="ring-bell size-5 shrink-0 text-gold-400" aria-hidden />, duration: 5000 },
-      );
-    } else if (newChat && pathname !== '/chat') {
-      toast(
-        (box) => <button type="button" onClick={() => { toast.dismiss(box.id); router.push('/chat'); }}>{t`You have a new message`}</button>,
-        { id: 'live', icon: <BellRing className="ring-bell size-5 text-gold-400" aria-hidden /> },
-      );
-    }
-  }, [live, pathname, router]);
+    const [first] = fresh;
+    // Someone who is reading the conversation with support sees the message itself.
+    if (first && !(isSupport(first.url) && isSupport(pathname))) say(translate(first.title), translate(first.message), first.url);
+    else if (first) chime();
+    else if (newChat && pathname !== '/chat' && Date.now() - announced.current > ANNOUNCED_MS) say(t`Chat`, t`You have a new message`, '/chat');
+  }, [live, pathname, say]);
 
   // Opening the app clears the number on its icon.
   useEffect(() => {

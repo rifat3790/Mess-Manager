@@ -3,7 +3,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { BellRing, Download, KeyRound, LogOut } from 'lucide-react';
 import { updateName } from '@/app/actions/profileActions';
-import { sendTestNotification } from '@/app/actions/pushActions';
 import { useInstall } from '@/components/shell/InstallPrompt';
 import { Avatar, Badge, Button, Card, Field, Input, PageHeader, Segments, Switch } from '@/components/ui';
 import { useAuth, useMe } from '@/context/AuthContext';
@@ -12,7 +11,7 @@ import { useAct } from '@/lib/data';
 import { loadAuth } from '@/lib/firebase';
 import { ROLE_LABEL } from '@/lib/format';
 import { LANGUAGES, t } from '@/lib/i18n';
-import { disablePush, enablePush, pushState, type PushState } from '@/lib/push';
+import { disablePush, enablePush, pushState, type PushState, testPush } from '@/lib/push';
 import { chime } from '@/lib/sound';
 
 export default function ProfilePage() {
@@ -104,7 +103,7 @@ function PushSwitch() {
         label={t`On this device`} hint={state ? help[state] : ' '} checked={state === 'on'} disabled={busy === 'push' || (state !== 'on' && state !== 'off')}
         onChange={async (value) => { await act('push', value ? enablePush : disablePush, value ? t`Notifications are on` : t`Notifications are off`); await check(); }}
       />
-      {state === 'on' && <Button size="sm" variant="secondary" icon={BellRing} busy={busy === 'test'} className="mb-3" onClick={() => act('test', sendTestNotification)}>{t`Send a test`}</Button>}
+      {state === 'on' && <Button size="sm" variant="secondary" icon={BellRing} busy={busy === 'test'} className="mb-3" onClick={() => act('test', testPush, t`Sent. If it does not appear, allow notifications for this browser in the phone or computer settings and turn off Do not disturb.`)}>{t`Send a test`}</Button>}
     </>
   );
 }

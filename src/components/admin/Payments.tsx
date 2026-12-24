@@ -1,11 +1,11 @@
 'use client';
 
 import { type FormEvent, useState } from 'react';
-import { Check, Download, MessageSquareText, ReceiptText, X } from 'lucide-react';
+import Link from 'next/link';
+import { Check, CircleCheck, CircleDashed, CircleX, Download, MessageSquareText, ReceiptText, X } from 'lucide-react';
 import { approveSubscription, rejectSubscription } from '@/app/actions/subscriptionActions';
-import { SupportThread } from '@/components/SupportThread';
 import {
-  Badge, Button, Card, Empty, Field, IconButton, LoadError, Modal, PageHeader, PageSkeleton, SearchInput, Segments, Select, Textarea,
+  Badge, Button, Card, Empty, Field, LoadError, Modal, PageHeader, PageSkeleton, SearchInput, Segments, Select, Textarea,
 } from '@/components/ui';
 import { downloadCsv } from '@/lib/csv';
 import { useAct, useData } from '@/lib/data';
@@ -13,23 +13,24 @@ import { dayKey, formatAgo } from '@/lib/dates';
 import { money, num } from '@/lib/format';
 import { t, translate } from '@/lib/i18n';
 import type { SubscriptionRequest } from '@/lib/types';
+import { cn } from '@/lib/utils';
 import { has, Kpis, monthsText } from './shared';
 
 type Status = SubscriptionRequest['status'];
 const STATUS = {
-  Pending: { tone: 'gold', get label() { return t`To check`; } },
-  Approved: { tone: 'brand', get label() { return t`Approved`; } },
-  Rejected: { tone: 'danger', get label() { return t`Rejected`; } },
+  Pending: { tone: 'gold', icon: CircleDashed, color: 'text-gold-700', get label() { return t`To check`; } },
+  Approved: { tone: 'brand', icon: CircleCheck, color: 'text-brand-600', get label() { return t`Approved`; } },
+  Rejected: { tone: 'danger', icon: CircleX, color: 'text-danger-500', get label() { return t`Rejected`; } },
 } as const;
 const reasons = () => [t`No payment was found with this TrxID.`, t`The amount does not match.`, t`The sender number does not match.`];
 
 export default function Payments() {
   const { data, error, mutate } = useData('admin', 20_000);
   const { data: settings } = useData('adminSettings');
+  const { data: threads } = useData('adminSupport', 20_000);
   const [chosen, setChosen] = useState<Status | 'all' | null>(null);
   const [search, setSearch] = useState('');
   const [months, setMonths] = useState<Record<string, number>>({});
-  const [thread, setThread] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<{ request: SubscriptionRequest; reason: string } | null>(null);
   const { act, busy } = useAct();
   if (!data) return error ? <LoadError message={error.message} onRetry={() => mutate()} /> : <PageSkeleton />;
@@ -41,7 +42,6 @@ export default function Payments() {
   const shown = requests.filter(
     (request) => (filter === 'all' || request.status === filter) && has(search, request.messId?.name, request.userId?.name, request.trxId, request.senderPhone),
   );
-  const open = requests.find((request) => request._id === thread);
   // The same TrxID on another request is a warning sign.
   const repeated = (request: SubscriptionRequest) => requests.some((other) => other._id !== request._id && other.status !== 'Rejected' && other.trxId.toLowerCase() === request.trxId.toLowerCase());
 
@@ -69,18 +69,23 @@ export default function Payments() {
           <SearchInput placeholder={t`Mess, person or TrxID`} value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-0 flex-1 basis-60" />
           <Segments
             label={t`Status`} value={filter} onChange={setChosen}
-            options={[...(['Pending', 'Approved', 'Rejected'] as const).map((status) => ({ value: status, label: STATUS[status].label })), { value: 'all', label: t`All` }]}
+            options={[...(['Pending', 'Approved', 'Rejected'] as const).map((status) => ({ value: status, label: status === 'Pending' && of(status).length ? `${STATUS[status].label} (${num(of(status).length)})` : STATUS[status].label })), { value: 'all', label: t`All` }]}
           />
         </div>
         {shown.length === 0 && <Empty icon={ReceiptText} title={filter === 'Pending' ? t`All payments are checked` : t`Nothing matches`} />}
         <ul className="divide-y divide-line">
           {shown.map((request) => {
             const length = months[request._id] ?? request.months;
+            const { icon: StatusIcon, color, label, tone } = STATUS[request.status];
+            const unread = threads?.find((item) => item._id === request.userId?._id)?.unread ?? 0;
             return (
               <li key={request._id} className="grid gap-3 px-4 py-4 *:min-w-0 sm:px-5 lg:grid-cols-[1fr_1.2fr_auto] lg:items-center">
-                <div>
-                  <p className="flex flex-wrap items-center gap-2"><span className="font-semibold text-ink">{request.messId?.name ?? t`Deleted mess`}</span><Badge tone={STATUS[request.status].tone}>{STATUS[request.status].label}</Badge></p>
+                <div className="flex items-start gap-3">
+                  <StatusIcon className={cn('mt-0.5 size-6 shrink-0', color)} strokeWidth={1.75} aria-hidden />
+                  <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2"><span className="font-semibold text-ink">{request.messId?.name ?? t`Deleted mess`}</span><Badge tone={tone}>{label}</Badge></p>
                   <p className="truncate text-sm text-muted">{request.userId?.name ?? t`Former user`}, {formatAgo(request.createdAt)}</p>
+                  </div>
                 </div>
                 <div>
                   <p><b className="font-semibold text-ink">{money(request.amount)}</b>, {monthsText(request.months)}, {request.paymentMethod}</p>
@@ -89,7 +94,7 @@ export default function Payments() {
                   {request.adminNote && <p className="text-sm text-danger-700">{translate(request.adminNote)}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <IconButton icon={MessageSquareText} label={t`Messages`} onClick={() => setThread(request._id)} className={request.messages.length ? 'text-brand-700' : undefined} />
+                  {request.userId && <Link href={`/admin/support?user=${request.userId._id}`} aria-label={unread ? t`Messages, ${num(unread)} new` : t`Messages`} title={t`Messages`} className="relative flex size-10 items-center justify-center rounded-control text-muted transition hover:bg-sunken hover:text-ink"><MessageSquareText className="size-[18px]" aria-hidden />{unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-5 animate-pop rounded-full bg-danger-500 px-1 text-center text-xs leading-5 font-semibold text-white">{num(unread)}</span>}</Link>}
                   {request.status === 'Pending' && (
                     <>
                       <Button size="sm" variant="dangerGhost" icon={X} onClick={() => setRejecting({ request, reason: reasons()[0] })}>{t`Reject`}</Button>
@@ -105,7 +110,6 @@ export default function Payments() {
           })}
         </ul>
       </Card>
-      <Modal open={!!open} onClose={() => setThread(null)} title={open?.messId?.name ?? t`Messages`}>{open && <SupportThread request={open} asAdmin />}</Modal>
       <Modal open={!!rejecting} onClose={() => setRejecting(null)} title={t`Reject this payment?`}>
         {rejecting && (
           <form onSubmit={reject} className="grid gap-4">

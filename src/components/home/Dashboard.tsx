@@ -12,7 +12,7 @@ import { SettleCard } from '@/components/SettleCard';
 import { StatStrip } from '@/components/StatStrip';
 import { Button, Card, CardHeader, Empty, LoadError, Notice, PageHeader, PageSkeleton, Progress, SearchInput, Segments } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
-import { useAct, useData } from '@/lib/data';
+import { instant, useAct, useData } from '@/lib/data';
 import { dayKey, dayStart, formatDay, formatLongDay } from '@/lib/dates';
 import { can, isManager, money, num } from '@/lib/format';
 import type { Home } from '@/lib/types';
@@ -65,7 +65,7 @@ export function Dashboard() {
         {notice && (
           <Notice
             tone="info" icon={Megaphone} title={notice.title}
-            action={<Button size="sm" variant="secondary" busy={busy === 'read'} onClick={() => act('read', () => acknowledgeNotice(notice._id))}>{t`Mark as read`}</Button>}
+            action={<Button size="sm" variant="secondary" busy={busy === 'read'} onClick={() => act('read', () => acknowledgeNotice(notice._id), undefined, instant('home', (home) => ({ ...home, notices: home.notices.map((item) => (item._id === notice._id ? { ...item, acknowledgedBy: [...item.acknowledgedBy, me] } : item)) })))}>{t`Mark as read`}</Button>}
           >
             <p className="line-clamp-2 whitespace-pre-line">{notice.content}</p>
           </Notice>

@@ -1,4 +1,4 @@
-import { getPushKey, removeDevice, saveDevice } from '@/app/actions/pushActions';
+import { getPushKey, removeDevice, saveDevice, sendTestNotification } from '@/app/actions/pushActions';
 import { getLanguage, t } from './i18n';
 
 export type PushState = 'unsupported' | 'install-first' | 'blocked' | 'off' | 'on';
@@ -33,6 +33,18 @@ export async function enablePush() {
     return registration.pushManager.subscribe(options);
   });
   return save(device);
+}
+
+/** Sends a notification to this person's devices. A device the server or the browser's service has lost is set up again. */
+export async function testPush() {
+  const first = await sendTestNotification();
+  if (!first.success || first.sent) return first;
+  await (await subscription())?.unsubscribe();
+  const renewed = await enablePush();
+  if (!renewed.success) return renewed;
+  const second = await sendTestNotification();
+  if (second.success && !second.sent) return { success: false as const, error: t`The notification could not be sent. Try again in a minute.` };
+  return second;
 }
 
 /** Keeps the server's copy current: the browser may renew the address, and the language may change. */

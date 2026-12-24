@@ -1,129 +1,212 @@
 'use client';
 
-import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, MessagesSquare, SendHorizontal, UsersRound } from 'lucide-react';
-import { markChatRead, sendMessage } from '@/app/actions/chatActions';
-import { Avatar, Card, Empty, IconButton, Input, LoadError, PageSkeleton } from '@/components/ui';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, Phone, UsersRound } from 'lucide-react';
+import useSWR, { useSWRConfig } from 'swr';
+import { callText, Conversation, type Line, outgoingLine } from '@/components/Conversation';
+import { Avatar, Button, Card, Confirm, type Confirmation, IconButton, LoadError, PageSkeleton } from '@/components/ui';
 import { useMe } from '@/context/AuthContext';
-import { useAct, useData } from '@/lib/data';
-import { dayKey, formatLongDay, formatTime } from '@/lib/dates';
+import { post } from '@/lib/api';
+import { answer, placeCall, useCall, useGroupCall } from '@/lib/call';
+import { instant, useAct, useData } from '@/lib/data';
+import { dayKey, formatAgo, formatDay, formatTime } from '@/lib/dates';
 import { num, ROLE_LABEL } from '@/lib/format';
-import type { ChatMessage } from '@/lib/types';
-import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import { GROUP, roomOf, useOutbox, useTyping, viewing } from '@/lib/messages';
+import type { Chat, ChatMessage } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
-type Room = 'group' | (string & {});
+const ONLINE_MS = 150_000;
+const PRESENCE_MS = 45_000;
+/** How many messages the first load holds. More may be waiting on the server when it is full. */
+const LOADED = { group: 100, direct: 300 };
+
+/** When each member last had the app open, and who has it open now. */
+async function loadPresence() {
+  const response = await fetch('/api/chat');
+  const seen = (response.ok ? await response.json() : {}) as Record<string, string>;
+  return { seen, online: Object.keys(seen).filter((id) => Date.now() - new Date(seen[id]).getTime() < ONLINE_MS) };
+}
 
 export default function ChatPage() {
+  return <Suspense fallback={<PageSkeleton />}><ChatRooms /></Suspense>;
+}
+
+function ChatRooms() {
   const me = useMe();
+  const router = useRouter();
+  const chosen = useSearchParams().get('with');
   const { data, error, mutate } = useData('chat', 4000);
   const { data: members } = useData('members');
-  const { mutate: refreshLive } = useData('live');
-  const { act } = useAct();
-  const [room, setRoom] = useState<Room>('group');
-  // On phones the list and the conversation take turns on the screen.
-  const [listOpen, setListOpen] = useState(false);
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState<{ id: string; room: Room; message: string }[]>([]);
-  const scroller = useRef<HTMLDivElement>(null);
+  const { data: presence } = useSWR('presence', loadPresence, { refreshInterval: PRESENCE_MS });
 
-  const others = (members ?? []).filter((member) => member._id !== me._id && member.role !== 'Pending');
-  const partner = others.find((member) => member._id === room);
-  const messages = !data ? [] : room === 'group' ? data.group : data.direct.filter((item) => item.senderId?._id === room || item.receiverId?._id === room);
-  const unreadFrom = (id: string) => data?.direct.filter((item) => item.senderId?._id === id && !item.isRead).length ?? 0;
-  const waiting = sending.filter((item) => item.room === room);
-  const lastId = messages.at(-1)?._id;
-
-  useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [lastId, waiting.length, room, listOpen]);
-
-  useEffect(() => {
-    if (!lastId) return;
-    const read = () => {
-      if (document.visibilityState !== 'visible') return;
-      markChatRead(room === 'group' ? undefined : room).then(() => refreshLive()).catch(() => {});
-    };
-    read();
-    document.addEventListener('visibilitychange', read);
-    return () => document.removeEventListener('visibilitychange', read);
-  }, [lastId, room, refreshLive]);
+  const rooms = useMemo(() => {
+    const byRoom = new Map<string, ChatMessage[]>([[GROUP, data?.group ?? []]]);
+    for (const message of data?.direct ?? []) {
+      const room = roomOf(message, me._id);
+      byRoom.set(room, [...(byRoom.get(room) ?? []), message]);
+    }
+    const others = (members ?? []).filter((member) => member._id !== me._id && member.role !== 'Pending');
+    const at = (id: string) => byRoom.get(id)?.at(-1)?.createdAt ?? '';
+    // The newest conversation comes first. People without messages follow by name.
+    return [{ _id: GROUP, name: t`Group chat`, photoURL: undefined, hint: t`${num(others.length + 1)} people` }, ...others.map((member) => ({ ...member, hint: ROLE_LABEL[member.role] }))]
+      .map((room) => {
+        const messages = byRoom.get(room._id) ?? [];
+        const unread = messages.filter((item) =>
+          item.senderId?._id !== me._id && !item.deletedAt && (room._id === GROUP ? !item.call && item.createdAt > (data?.groupRead ?? '') : !item.isRead)).length;
+        return { ...room, messages, unread, at: at(room._id) };
+      })
+      .sort((a, b) => b.at.localeCompare(a.at) || Number(b._id === GROUP) - Number(a._id === GROUP) || a.name.localeCompare(b.name));
+  }, [data, members, me._id]);
 
   if (!data) return error ? <LoadError message={error.message} onRetry={() => mutate()} /> : <PageSkeleton />;
 
-  const send = async (event: FormEvent) => {
-    event.preventDefault();
-    const message = text.trim();
-    if (!message) return;
-    const item = { id: crypto.randomUUID(), room, message };
-    setText('');
-    setSending((current) => [...current, item]);
-    const sent = await act('send', () => sendMessage(message, room === 'group' ? undefined : room));
-    if (sent) await mutate();
-    else setText((current) => current || message);
-    setSending((current) => current.filter((row) => row.id !== item.id));
-  };
-  const open = (next: Room) => {
-    setRoom(next);
-    setListOpen(false);
-  };
+  // On a phone the list and the conversation take turns. A wide screen shows both.
+  const open = (room: string | null) => (room ? router.push(`/chat?with=${room}`, { scroll: false }) : router.replace('/chat', { scroll: false }));
+  const room = rooms.find((item) => item._id === chosen) ?? rooms.find((item) => item._id === GROUP)!;
+  const seen = presence?.seen ?? {};
+  const isOnline = (id: string) => !!presence?.online.includes(id);
 
   return (
-    <Card className="grid h-[calc(100dvh-10.75rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))] min-h-80 overflow-hidden md:grid-cols-[17rem_1fr] lg:h-[calc(100dvh-8.5rem)]">
+    <Card className="grid min-h-0 grid-rows-[minmax(0,1fr)] flex-1 overflow-hidden max-sm:rounded-none max-sm:border-x-0 max-sm:border-t-0 md:grid-cols-[19rem_1fr]">
       <h1 className="sr-only">{t`Chat`}</h1>
-      <nav aria-label={t`Conversations`} className={cn('min-h-0 overflow-y-auto border-line p-2 md:block md:border-r', !listOpen && 'hidden')}>
-        <RoomButton active={room === 'group'} onClick={() => open('group')} name={t`Group chat`} hint={t`${num(others.length + 1)} people`} icon />
-        <p className="px-3 pt-3 pb-1 text-sm text-muted">{t`Direct messages`}</p>
-        {others.map((member) => (
-          <RoomButton key={member._id} active={room === member._id} onClick={() => open(member._id)} name={member.name} photo={member.photoURL} hint={ROLE_LABEL[member.role]} unread={unreadFrom(member._id)} />
+      <nav aria-label={t`Conversations`} className={cn('min-h-0 overflow-y-auto border-line p-2 md:block md:border-r', chosen && 'hidden')}>
+        {rooms.map((item) => (
+          <button
+            key={item._id} type="button" aria-current={item === room} onClick={() => open(item._id)}
+            className={cn('flex w-full items-center gap-3 rounded-control px-3 py-2.5 text-left transition-colors hover:bg-sunken', item === room && 'md:bg-brand-50')}
+          >
+            <Photo room={item} online={isOnline(item._id)} />
+            <span className="min-w-0 flex-1 leading-snug">
+              <span className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate font-medium text-ink">{item.name}</span>
+                {item.at && <span className={cn('shrink-0 text-[13px]', item.unread ? 'font-medium text-brand-700' : 'text-muted')}>{dayKey(item.at) === dayKey() ? formatTime(item.at) : formatDay(item.at)}</span>}
+              </span>
+              <span className="flex items-center gap-2">
+                <span className={cn('min-w-0 flex-1 truncate text-sm', item.unread ? 'font-medium text-ink' : 'text-muted')}>{preview(item.messages.at(-1), me._id, item._id === GROUP) ?? item.hint}</span>
+                {item.unread > 0 && <span className="min-w-5 animate-pop rounded-full bg-brand-600 px-1.5 text-center text-xs leading-5 font-semibold text-white">{num(item.unread)}</span>}
+              </span>
+            </span>
+          </button>
         ))}
       </nav>
-
-      <section className={cn('min-h-0 min-w-0 flex-col md:flex', listOpen ? 'hidden' : 'flex')}>
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3 sm:px-4">
-          <IconButton icon={ArrowLeft} label={t`All conversations`} onClick={() => setListOpen(true)} className="-ml-1 md:hidden" />
-          <h2 className="truncate text-base">{partner?.name ?? t`Group chat`}</h2>
-        </header>
-        <div ref={scroller} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4">
-          {messages.length + waiting.length === 0 && <Empty icon={MessagesSquare} title={t`No messages yet`}>{t`Send the first one.`}</Empty>}
-          {messages.map((item, index) => <Bubble key={item._id} item={item} previous={messages[index - 1]} meId={me._id} />)}
-          {waiting.map((item) => (
-            <div key={item.id} className="mt-1 flex animate-enter justify-end"><p className="max-w-[80%] rounded-2xl rounded-br-md bg-brand-600/70 px-3.5 py-2 break-words whitespace-pre-line text-white">{item.message}</p></div>
-          ))}
-        </div>
-        <form onSubmit={send} className="flex shrink-0 gap-2 border-t border-line p-2.5 sm:p-3">
-          <Input value={text} maxLength={1000} onChange={(event) => setText(event.target.value)} placeholder={t`Write a message`} aria-label={t`Write a message`} autoComplete="off" enterKeyHint="send" />
-          <IconButton type="submit" icon={SendHorizontal} label={t`Send`} disabled={!text.trim()} className="size-11 bg-brand-600 text-white hover:bg-brand-hover hover:text-white" />
-        </form>
-      </section>
+      <Room
+        key={room._id} room={room} data={data} hidden={!chosen} onBack={() => open(null)}
+        status={room._id === GROUP ? room.hint : isOnline(room._id) ? t`Online` : seen[room._id] ? t`Last seen ${formatAgo(seen[room._id])}` : room.hint}
+        online={isOnline(room._id)}
+      />
     </Card>
   );
 }
 
-function RoomButton({ active, onClick, name, hint, photo, icon, unread = 0 }: { active: boolean; onClick: () => void; name: string; hint: string; photo?: string; icon?: boolean; unread?: number }) {
+interface RoomInfo { _id: string; name: string; photoURL?: string; messages: ChatMessage[]; unread: number }
+
+function preview(message: ChatMessage | undefined, meId: string, group: boolean) {
+  if (!message) return null;
+  if (message.call) return callText(message.call);
+  const text = message.deletedAt ? t`This message was deleted` : message.message;
+  if (message.senderId?._id === meId) return t`You: ${text}`;
+  return group ? `${message.senderId?.name.split(' ')[0] ?? t`Former member`}: ${text}` : text;
+}
+
+function Photo({ room, online }: { room: { _id: string; name: string; photoURL?: string }; online: boolean }) {
   return (
-    <button type="button" aria-current={active} onClick={onClick} className={cn('flex w-full items-center gap-3 rounded-control px-3 py-2 text-left transition-colors', active ? 'bg-brand-50' : 'hover:bg-sunken')}>
-      {icon ? <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white"><UsersRound className="size-5" aria-hidden /></span> : <Avatar name={name} photo={photo} />}
-      <span className="min-w-0 flex-1 leading-tight"><span className="block truncate font-medium text-ink">{name}</span><span className="text-sm text-muted">{hint}</span></span>
-      {unread > 0 && <span className="min-w-5 rounded-full bg-danger-500 px-1.5 text-center text-xs leading-5 font-semibold text-white">{num(unread)}</span>}
-    </button>
+    <span className="relative shrink-0">
+      {room._id === GROUP ? <span className="flex size-11 items-center justify-center rounded-full bg-brand-600 text-white"><UsersRound className="size-5" aria-hidden /></span> : <Avatar name={room.name} photo={room.photoURL} className="size-11" />}
+      {online && <span className="absolute right-0 bottom-0 size-3 rounded-full border-2 border-surface bg-brand-500"><span className="sr-only">{t`Online`}</span></span>}
+    </span>
   );
 }
 
-function Bubble({ item, previous, meId }: { item: ChatMessage; previous?: ChatMessage; meId: string }) {
-  const mine = item.senderId?._id === meId;
-  const newDay = !previous || dayKey(previous.createdAt) !== dayKey(item.createdAt);
-  const grouped = !newDay && previous?.senderId?._id === item.senderId?._id && new Date(item.createdAt).getTime() - new Date(previous!.createdAt).getTime() < 300_000;
+function Room({ room, data, hidden, status, online, onBack }: { room: RoomInfo; data: Chat; hidden: boolean; status: string; online: boolean; onBack: () => void }) {
+  const me = useMe();
+  const id = room._id;
+  const isGroup = id === GROUP;
+  const { mutate } = useSWRConfig();
+  const { act } = useAct();
+  const { waiting, send, retry, discard } = useOutbox(id);
+  const typing = useTyping(id);
+  const call = useCall();
+  const groupCall = useGroupCall();
+  const [older, setOlder] = useState<{ messages: ChatMessage[]; more: boolean } | null>(null);
+  const [asking, setAsking] = useState<Confirmation | null>(null);
+  const section = useRef<HTMLElement>(null);
+
+  const messages = [...(older?.messages.filter((item) => !room.messages.some((row) => row._id === item._id)) ?? []), ...room.messages];
+  const sentIds = new Set(messages.map((item) => item.clientId));
+  const lines: Line[] = [
+    ...messages.map((item) => ({
+      key: item.clientId ?? item._id, _id: item._id, text: item.message, mine: item.senderId?._id === me._id,
+      name: item.senderId?.name ?? t`Former member`, photo: item.senderId?.photoURL, at: item.createdAt,
+      state: item.senderId?._id === me._id ? (!isGroup && item.isRead ? ('read' as const) : ('sent' as const)) : undefined,
+      replyTo: item.replyTo, call: item.call, deleted: !!item.deletedAt,
+    })),
+    ...waiting.filter((item) => !sentIds.has(item.clientId)).map((item) => outgoingLine(item, me.name)),
+  ];
+
+  // Mark as read what is really on the screen.
+  const { unread } = room;
+  useEffect(() => {
+    const read = () => {
+      const visible = document.visibilityState === 'visible' && !!section.current?.offsetParent;
+      viewing.room = visible ? id : '';
+      if (!visible || !unread) return;
+      void mutate('chat', (chat?: Chat) => chat && (isGroup
+        ? { ...chat, groupRead: new Date().toISOString() }
+        : { ...chat, direct: chat.direct.map((row) => (row.senderId?._id === id ? { ...row, isRead: true } : row)) }), false);
+      post('/api/chat', { type: 'read', room: id }).then(() => mutate('live')).catch(() => {});
+    };
+    read();
+    document.addEventListener('visibilitychange', read);
+    window.addEventListener('resize', read);
+    return () => {
+      viewing.room = '';
+      document.removeEventListener('visibilitychange', read);
+      window.removeEventListener('resize', read);
+    };
+  }, [id, isGroup, unread, hidden, mutate]);
+
+  const more = older?.more ?? (isGroup ? data.group.length >= LOADED.group : data.direct.length >= LOADED.direct);
+  const loadOlder = async () => {
+    const response = await fetch(`/api/chat?room=${id}&before=${encodeURIComponent(messages[0]?.createdAt ?? new Date().toISOString())}`).catch(() => null);
+    if (!response?.ok) return;
+    const page = (await response.json()) as { messages: ChatMessage[]; more: boolean };
+    setOlder((current) => ({ messages: [...page.messages, ...(current?.messages ?? [])], more: page.more }));
+  };
+  const gone = (item: ChatMessage, messageId: string) => (item._id === messageId ? { ...item, deletedAt: new Date().toISOString() } : item);
+  const remove = (messageId: string) =>
+    setAsking({
+      title: t`Delete this message?`, message: t`It is removed for everyone in this chat.`, action: t`Delete`,
+      run: () => act('delete', async () => { await post('/api/chat', { type: 'remove', messageId }); return { success: true }; }, undefined,
+        instant('chat', (chat) => ({ ...chat, group: chat.group.map((item) => gone(item, messageId)), direct: chat.direct.map((item) => gone(item, messageId)) }))),
+    });
+
+  const idle = call.phase === 'idle' || call.phase === 'ended';
+  const running = isGroup && groupCall && groupCall.people.length > 0 && idle ? groupCall : null;
   return (
-    <>
-      {newDay && <p className="py-3 text-center text-sm text-muted">{formatLongDay(item.createdAt)}</p>}
-      <div className={cn('flex gap-2', grouped ? 'mt-1' : 'mt-3', mine && 'justify-end')}>
-        {!mine && (grouped ? <span className="w-8 shrink-0" /> : <Avatar name={item.senderId?.name} photo={item.senderId?.photoURL} className="size-8 text-sm" />)}
-        <div className={cn('flex max-w-[80%] flex-col sm:max-w-[70%]', mine ? 'items-end' : 'items-start')}>
-          {!grouped && <p className="mb-0.5 px-1 text-sm text-muted">{mine ? '' : `${item.senderId?.name ?? t`Former member`}, `}{formatTime(item.createdAt)}</p>}
-          <p className={cn('max-w-full rounded-2xl px-3.5 py-2 break-words whitespace-pre-line', mine ? 'rounded-br-md bg-brand-600 text-white' : 'rounded-bl-md bg-track text-ink')}>{item.message}</p>
+    <section ref={section} className={cn('min-h-0 min-w-0 flex-col md:flex', hidden ? 'hidden' : 'flex')}>
+      <header className="flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-2 sm:px-4">
+        <IconButton icon={ArrowLeft} label={t`All conversations`} onClick={onBack} className="md:hidden" />
+        <Photo room={room} online={online} />
+        <div className="min-w-0 flex-1 leading-tight">
+          <h2 className="truncate text-base">{room.name}</h2>
+          <p className={cn('truncate text-sm', online ? 'text-brand-700' : 'text-muted')}>{status}</p>
         </div>
-      </div>
-    </>
+        {!running && <IconButton icon={Phone} label={isGroup ? t`Call the whole mess` : t`Call ${room.name}`} disabled={!idle} onClick={() => placeCall(id)} className="size-11 text-brand-700" />}
+      </header>
+      {running && (
+        <div className="flex animate-enter items-center gap-3 bg-brand-50 px-4 py-2.5">
+          <Phone className="size-5 shrink-0 text-brand-700" aria-hidden />
+          <p className="min-w-0 flex-1 text-[15px] font-medium text-brand-700">{t`Group call, ${num(running.people.length)} people`}</p>
+          <Button size="sm" onClick={() => answer(running)}>{t`Join`}</Button>
+        </div>
+      )}
+      <Conversation
+        id={id} lines={lines} onSend={send} onRetry={retry} onDiscard={discard} onDelete={remove} canReply showNames={isGroup}
+        typing={typing?.name} onTyping={() => void post('/api/chat', { type: 'typing', room: id }).catch(() => {})} loadOlder={more ? loadOlder : undefined}
+      />
+      <Confirm value={asking} onClose={() => setAsking(null)} />
+    </section>
   );
 }

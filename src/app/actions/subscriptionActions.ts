@@ -85,26 +85,3 @@ export async function grantSubscription(messId: string, months: number) {
     await log(actor, 'Subscription given', `${name}, ${length} months`);
   });
 }
-
-export async function sendSubscriptionMessage(requestId: string, message: string) {
-  return run(async (actor) => {
-    if (!actor.isSuperAdmin) requireMess(actor);
-    const body = text(message, 'Message', 1000);
-    const request = await SubscriptionRequest.findOneAndUpdate(
-      { _id: id(requestId), ...(actor.isSuperAdmin ? {} : { messId: actor.mess!.id }) },
-      {
-        $push: {
-          messages: {
-            senderRole: actor.isSuperAdmin ? 'Super Admin' : 'User', senderName: actor.name, text: body, createdAt: new Date(),
-          },
-        },
-      },
-    );
-    if (!request) throw new AppError('This payment could not be found.');
-    if (actor.isSuperAdmin) {
-      await notify('Message from support', body, { userId: String(request.userId), messId: String(request.messId) });
-    } else {
-      await notifySuperAdmins('Subscription message', `${actor.name}: ${body}`);
-    }
-  });
-}

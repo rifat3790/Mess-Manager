@@ -2,7 +2,7 @@
 
 A web app for running a shared mess: meals, bazaar, deposits, expenses and everyone's balance. It works on phones, tablets and desktops, and can be installed as an app.
 
-- **For members:** balance and forecast, meal requests with a daily cut-off time, meal calendar, bazaar dates, polls, notices, chat, and who pays whom at the end of the month.
+- **For members:** balance and forecast, meal requests with a daily cut-off time, meal calendar, bazaar dates, polls, notices, group and direct chat, audio calls, private support, and who pays whom at the end of the month.
 - **For managers:** meals, deposits and expenses, analytics, PDF and Excel reports, permissions and mess settings.
 - **For the super admin:** growth and income analytics, payments, messes, users, plans and prices, announcements, an activity log and database health.
 - English and Bangla, light and dark themes. The choice is saved with the account.
@@ -35,6 +35,14 @@ The source text is English: `` t`Save` `` or `` t`Hello ${name}` ``. The Bangla 
 ### Speed
 
 Each mess has a counter that goes up with every change. It is part of the ETag, so a browser that asks again gets "nothing new" without the accounts being read.
+
+### Live updates
+
+An open page keeps one connection to `/api/live` (server-sent events) and is told at once when something changes. Several servers stay in step through MongoDB change streams, which need a replica set such as Atlas. Without them, or when the connection is lost, pages ask every few seconds instead.
+
+### Audio calls
+
+The sound goes straight between the browsers (WebRTC), for up to 8 people in a group. Browsers need HTTPS (or localhost) and permission for the microphone. Some mobile networks block direct connections. For those, set a TURN relay with `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL`.
 
 ### Notifications
 

@@ -19,6 +19,7 @@ export interface IMess extends Document {
   mealCutoff?: string;
   rev?: number;
   chatRev?: number;
+  noteRev?: number;
   createdAt: Date;
 }
 
@@ -43,6 +44,7 @@ const MessSchema: Schema = new Schema({
   /** Raised by every change, so that browsers can tell whether their copy is current. */
   rev: { type: Number, default: 0 },
   chatRev: { type: Number, default: 0 },
+  noteRev: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now }
 });
 

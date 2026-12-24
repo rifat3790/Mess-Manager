@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Check, ListChecks, Plus, Trash2 } from 'lucide-react';
 import { addChecklistItem, deleteChecklistItem, toggleChecklistItem } from '@/app/actions/bazaarActions';
 import { Avatar, Badge, Card, CardHeader, IconButton, Input } from '@/components/ui';
-import { useAct } from '@/lib/data';
+import { instant, useAct } from '@/lib/data';
 import { dayKey, formatDay } from '@/lib/dates';
 import { num } from '@/lib/format';
 import type { ChecklistItem, Schedule } from '@/lib/types';
@@ -15,25 +15,21 @@ import { t } from '@/lib/i18n';
 export function BazaarCard({ schedules, checklist, meId, canManage }: { schedules: Schedule[]; checklist: ChecklistItem[]; meId: string; canManage: boolean }) {
   const [item, setItem] = useState('');
   // Ticks show at once. The server's answer replaces them when it arrives.
-  const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const { act, busy } = useAct();
 
   const today = dayKey();
   const settled = schedules.filter((row) => row.status !== 'Pending');
   const now = settled.filter((row) => dayKey(row.fromDate) <= today && today <= dayKey(row.toDate));
   const mine = settled.find((row) => row.userId?._id === meId && row.status === 'Approved' && dayKey(row.fromDate) > today);
-  const isDone = (row: ChecklistItem) => ticks[row._id] ?? row.isCompleted;
 
   const add = async (event: FormEvent) => {
     event.preventDefault();
     if (await act('add', () => addChecklistItem(item))) setItem('');
   };
-  const toggle = async (row: ChecklistItem) => {
-    const next = !isDone(row);
-    setTicks((current) => ({ ...current, [row._id]: next }));
-    if (!(await act(`tick${row._id}`, () => toggleChecklistItem(row._id, next)))) {
-      setTicks((current) => ({ ...current, [row._id]: !next }));
-    }
+  const change = (update: (list: ChecklistItem[]) => ChecklistItem[]) => instant('home', (home) => ({ ...home, checklist: update(home.checklist) }));
+  const toggle = (row: ChecklistItem) => {
+    const next = !row.isCompleted;
+    void act(`tick${row._id}`, () => toggleChecklistItem(row._id, next), undefined, change((list) => list.map((item) => (item._id === row._id ? { ...item, isCompleted: next } : item))));
   };
 
   return (
@@ -56,19 +52,19 @@ export function BazaarCard({ schedules, checklist, meId, canManage }: { schedule
       <div className="border-t border-line px-4 py-3 sm:px-5">
         <h3 className="flex items-center gap-2 text-[15px]">
           <ListChecks className="size-4 text-brand-600" aria-hidden />{' '}{t`Shopping list`}
-          {checklist.length > 0 && <span className="ml-auto text-sm font-normal text-muted">{num(checklist.filter(isDone).length)}/{num(checklist.length)}</span>}
+          {checklist.length > 0 && <span className="ml-auto text-sm font-normal text-muted">{num(checklist.filter((row) => row.isCompleted).length)}/{num(checklist.length)}</span>}
         </h3>
         {checklist.length === 0 && !canManage && <p className="mt-1 text-[15px] text-muted">{t`The list is empty.`}</p>}
         <ul className="mt-1">
           {checklist.map((row) => (
             <li key={row._id} className="flex items-center">
-              <button type="button" role="checkbox" aria-checked={isDone(row)} onClick={() => toggle(row)} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left">
-                <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-md border transition duration-200', isDone(row) ? 'border-brand-600 bg-brand-600 text-white' : 'border-edge')}>
-                  {isDone(row) && <Check className="size-3.5 animate-pop" strokeWidth={3} aria-hidden />}
+              <button type="button" role="checkbox" aria-checked={row.isCompleted} onClick={() => toggle(row)} className="flex min-h-10 min-w-0 flex-1 items-center gap-3 text-left">
+                <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-md border transition duration-200', row.isCompleted ? 'border-brand-600 bg-brand-600 text-white' : 'border-edge')}>
+                  {row.isCompleted && <Check className="size-3.5 animate-pop" strokeWidth={3} aria-hidden />}
                 </span>
-                <span className={cn('break-words transition-colors', isDone(row) ? 'text-muted line-through' : 'text-ink')}>{row.item}</span>
+                <span className={cn('break-words transition-colors', row.isCompleted ? 'text-muted line-through' : 'text-ink')}>{row.item}</span>
               </button>
-              {canManage && <IconButton icon={Trash2} label={t`Delete ${row.item}`} danger busy={busy === row._id} onClick={() => act(row._id, () => deleteChecklistItem(row._id))} />}
+              {canManage && <IconButton icon={Trash2} label={t`Delete ${row.item}`} danger busy={busy === row._id} onClick={() => act(row._id, () => deleteChecklistItem(row._id), undefined, change((list) => list.filter((item) => item._id !== row._id)))} />}
             </li>
           ))}
         </ul>

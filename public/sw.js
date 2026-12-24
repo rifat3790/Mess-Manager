@@ -78,7 +78,8 @@ self.addEventListener('push', (event) => {
         data: { url: message.url || '/' },
         timestamp: Date.now(),
         // An open app plays its own sound.
-        ...(open ? { silent: true } : { vibrate: [90, 50, 90] }),
+        ...(open ? { silent: true } : { vibrate: message.call ? [500, 250, 500, 250, 500, 250, 500] : [90, 50, 90] }),
+        requireInteraction: Boolean(message.call),
       });
       if (self.navigator.setAppBadge && !open) await self.navigator.setAppBadge().catch(() => {});
     })(),
