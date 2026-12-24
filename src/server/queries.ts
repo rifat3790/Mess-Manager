@@ -324,6 +324,30 @@ async function ledger(actor: Actor) {
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
+async function daybook(actor: Actor): Promise<T.Daybook | null> {
+  requireMess(actor);
+  requireTab(actor, 'history');
+  const month = await activeMonth(actor.mess.id);
+  if (!month) return null;
+  const { users, meals, expenses: spent, deposits } = await sharedRows(actor, month);
+  const names = new Map(users.map((user) => [String(user._id), user.name as string]));
+  const nameOf = (userId: unknown) => names.get(String(userId)) ?? 'Former member';
+  const line = (row: any, kind: T.DaybookKind, amount: number, people: unknown[], text = ''): T.DaybookLine =>
+    ({ day: dayKey(row.date), kind, text, people: people.map(nameOf), amount });
+  /** Names are of use only when not everyone shares the cost. */
+  const sharers = (row: any): unknown[] => {
+    if (row.type === 'Single') return [row.userId];
+    const some = new Set((row.type === 'Joint' ? row.sharedBetween ?? [] : []).map(String));
+    return users.every((user) => some.has(String(user._id))) ? [] : [...some];
+  };
+  const lines = [
+    ...spent.map((row) => line(row, row.type, row.amount, sharers(row), row.description)),
+    ...deposits.map((row) => line(row, 'Deposit', row.amount, [row.userId])),
+    ...meals.filter((row) => row.mealCount > 0).map((row) => line(row, 'Meals', row.mealCount, [row.userId])),
+  ];
+  return { monthName: month.name, lines: lines.sort((a, b) => a.day.localeCompare(b.day)) };
+}
+
 async function reports(actor: Actor) {
   requireMess(actor);
   requireTab(actor, 'history');
@@ -383,10 +407,10 @@ async function manageMonths(actor: Actor) {
 }
 
 export const queries: Record<string, (actor: Actor, params: URLSearchParams) => unknown> = {
-  me, home, live, members, months: manageMonths, expenses, notices, ledger, reports, chat, subscription, bazaar, insights, polls,
+  me, home, live, members, months: manageMonths, expenses, notices, ledger, daybook, reports, chat, subscription, bazaar, insights, polls,
   ...adminQueries,
   ...supportQueries,
 };
 
 /** Data that changes only with the user, the mess or the day, so the browser's copy can be checked by its tag. */
-export const TAGGED = new Set(['me', 'home', 'live', 'members', 'months', 'expenses', 'notices', 'ledger', 'reports', 'chat', 'bazaar', 'insights', 'polls']);
+export const TAGGED = new Set(['me', 'home', 'live', 'members', 'months', 'expenses', 'notices', 'ledger', 'daybook', 'reports', 'chat', 'bazaar', 'insights', 'polls']);

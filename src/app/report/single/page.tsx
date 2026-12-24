@@ -2,6 +2,7 @@
 
 import { ClipboardList, Download, FileSpreadsheet, Printer, Share2 } from 'lucide-react';
 import { AccountsTable } from '@/components/AccountsTable';
+import { DaybookCard } from '@/components/DaybookCard';
 import { SettleCard } from '@/components/SettleCard';
 import { StatStrip } from '@/components/StatStrip';
 import { Button, Card, CardHeader, Empty, LoadError, PageHeader, PageSkeleton } from '@/components/ui';
@@ -49,18 +50,22 @@ export default function CurrentMonthPage() {
       <PageHeader title={t`Accounts for ${report.stats.monthName}`} hint={me.mess?.name}>
         <div className="flex flex-wrap gap-2 print:hidden">
           <Button variant="secondary" icon={Share2} onClick={send}>{t`Share`}</Button>
-          <Button variant="secondary" icon={FileSpreadsheet} onClick={excel}>{t`Excel file`}</Button>
           <Button variant="secondary" icon={Printer} onClick={() => window.print()}>{t`Print`}</Button>
-          <Button icon={Download} busy={busy === 'pdf'} onClick={download}>{t`Download PDF`}</Button>
         </div>
       </PageHeader>
       <div className="space-y-4">
-        <Card order={0} className="overflow-hidden"><StatStrip stats={report.stats} /></Card>
-        <Card order={1} className="overflow-hidden">
-          <CardHeader title={t`Members' accounts`} />
+        <DaybookCard messName={me.mess!.name} report={report} />
+        <Card order={1} className="overflow-hidden"><StatStrip stats={report.stats} /></Card>
+        <Card order={2} className="overflow-hidden">
+          <CardHeader title={t`Members' accounts`}>
+            <div className="flex gap-2 print:hidden">
+              <Button size="sm" variant="secondary" icon={FileSpreadsheet} onClick={excel}>{t`Excel file`}</Button>
+              <Button size="sm" icon={Download} busy={busy === 'pdf'} onClick={download}>{t`Download PDF`}</Button>
+            </div>
+          </CardHeader>
           <AccountsTable members={members} former={former} highlight={me._id} />
         </Card>
-        <div className="xl:max-w-3xl"><SettleCard report={report} meId={me._id} order={2} /></div>
+        <div className="xl:max-w-3xl"><SettleCard report={report} meId={me._id} order={3} /></div>
       </div>
     </>
   );

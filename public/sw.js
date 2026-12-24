@@ -4,7 +4,7 @@
 const STATIC = 'static-v1';
 const PAGES = 'pages-v2';
 const MAX_STATIC = 250;
-const PAGE_TIMEOUT_MS = 2500;
+const PAGE_TIMEOUT_MS = 600;
 /* During development files change all the time, so only notifications are handled. */
 const NOTIFICATIONS_ONLY = new URL(self.location).searchParams.has('dev');
 

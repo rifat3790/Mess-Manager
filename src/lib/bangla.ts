@@ -1035,4 +1035,11 @@ export const BANGLA: Record<string, string> = {
   'The server is busy. Try again in a moment.': 'সার্ভার ব্যস্ত। একটু পর আবার চেষ্টা করুন।',
   'This email already has an account here. We sent you a link: open it, then log in again.': 'এই ইমেইলে আগে থেকেই অ্যাকাউন্ট আছে। একটি লিংক পাঠিয়েছি, সেটি খুলে আবার লগইন করুন।',
   'Use another account': 'অন্য অ্যাকাউন্ট ব্যবহার করুন',
+  'Daily accounts': 'প্রতিদিনের হিসাব',
+  'What was spent on which day, and on what': 'কোন দিন কোন খাতে কত খরচ হয়েছে',
+  'Daily accounts, {0}': 'প্রতিদিনের হিসাব, {0}',
+  'Details': 'বিস্তারিত',
+  'Deposit: {0}': 'জমা: {0}',
+  'Page {0}': 'পৃষ্ঠা {0}',
+  '+ gets money back, − still has to pay.': '+ মানে টাকা ফেরত পাবেন, − মানে এখনো দিতে হবে।',
 };

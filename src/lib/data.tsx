@@ -18,6 +18,7 @@ export interface DataMap {
   expenses: T.Expense[];
   notices: T.Notice[];
   ledger: T.LedgerEntry[];
+  daybook: T.Daybook | null;
   reports: T.MonthReport[];
   chat: T.Chat;
   subscription: T.Subscription;

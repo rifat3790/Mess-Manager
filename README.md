@@ -42,7 +42,7 @@ An open page keeps one connection to `/api/live` (server-sent events) and is tol
 
 ### Audio calls
 
-The sound goes straight between the browsers (WebRTC), for up to 8 people in a group. Browsers need HTTPS (or localhost) and permission for the microphone. Some mobile networks block direct connections. For those, set a TURN relay with `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL`.
+The sound goes straight between the browsers (WebRTC), for up to 8 people in a group. Browsers need HTTPS (or localhost) and permission for the microphone. Many mobile networks block direct connections. Calls there need a TURN relay: set `METERED_TURN_URL`, or `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_TOKEN`, or `TURN_URLS`, `TURN_USERNAME` and `TURN_CREDENTIAL` (see `.env.example`).
 
 ### Notifications
 

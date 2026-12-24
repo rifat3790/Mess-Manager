@@ -9,7 +9,8 @@ import { touch } from './platform';
 import { push } from './push';
 import { id } from './run';
 import { type Actor, AppError, type MessActor, requireMess } from './session';
-import { tell } from './signal';
+import { iceServers } from './relay';
+import { missedSignals, tell } from './signal';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Body = Record<string, unknown>;
@@ -29,16 +30,6 @@ const deviceOf = (value: unknown) => {
 const everyone = (call: any): string[] => [...new Set([call.callerId?._id ?? call.callerId, ...call.invited].map(String))];
 const without = (people: string[], person: string) => people.filter((other) => other !== person);
 const forMe = (actor: MessActor) => ({ messId: actor.mess.id, endedAt: null, $or: [{ callerId: actor.id }, { invited: new Types.ObjectId(actor.id) }] });
-
-/** A public server helps two phones find each other. A relay (TURN) is needed on some mobile networks. */
-function iceServers() {
-  const list = (value?: string) => (value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
-  const relay = list(process.env.TURN_URLS);
-  return [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-    ...(relay.length ? [{ urls: relay, username: process.env.TURN_USERNAME ?? '', credential: process.env.TURN_CREDENTIAL ?? '' }] : []),
-  ];
-}
 
 const view = (call: any): CallInfo => ({
   _id: String(call._id), isGroup: call.isGroup, caller: { ...call.callerId, _id: String(call.callerId._id) },
@@ -77,6 +68,7 @@ async function leaveOthers(actor: MessActor) {
 export async function start(actor: Actor, body: Body) {
   requireMess(actor);
   const device = deviceOf(body.device);
+  void iceServers(); // Ready by the time the call is.
   const isGroup = body.room === 'group';
   const partner = isGroup ? null : id(body.room);
   if (partner === actor.id) throw new AppError('Invalid request.');
@@ -104,7 +96,7 @@ export async function start(actor: Actor, body: Body) {
     title: isGroup ? `${actor.name} (${actor.mess.name})` : actor.name, body: isGroup ? 'Incoming group call' : 'Incoming audio call',
     url: '/chat', tag: `call-${info._id}`, call: true,
   }));
-  return { call: info, peers: [], iceServers: iceServers() };
+  return { call: info, peers: [], iceServers: await iceServers() };
 }
 
 async function enter(actor: MessActor, callId: string, device: string) {
@@ -130,13 +122,14 @@ async function enter(actor: MessActor, callId: string, device: string) {
   // Stops the ringing on this person's other devices.
   tell([actor.id], { kind: 'call', type: 'answered', callId, device });
   tell(before.isGroup ? without(everyone(before), actor.id) : peers, { kind: 'call', type: 'joined', callId, userId: actor.id });
-  return { call: { ...info, people: [...peers, actor.id] }, peers, iceServers: iceServers() };
+  return { call: { ...info, people: [...peers, actor.id] }, peers, iceServers: await iceServers() };
 }
 
 export async function join(actor: Actor, body: Body) {
   requireMess(actor);
   const callId = id(body.callId);
   const device = deviceOf(body.device);
+  void iceServers();
   const others = await Call.find({ messId: actor.mess.id, endedAt: null, 'people.userId': actor.id, _id: { $ne: callId } }).select('_id').lean<any[]>();
   for (const call of others) await depart(actor, String(call._id));
   return enter(actor, callId, device);
@@ -178,19 +171,23 @@ export async function signal(actor: Actor, body: Body) {
   tell([to], { kind: 'call', type: 'signal', callId, from: actor.id, data: body.data as never });
 }
 
-/** Sent every few seconds. It keeps the person in the call and returns who else is there. */
+/** Sent every few seconds. It keeps the person in the call and returns who else is there and what they sent. */
 export async function beat(actor: Actor, body: Body) {
   requireMess(actor);
   const device = deviceOf(body.device);
-  const call = await Call.findOneAndUpdate(
-    { ...forMe(actor), _id: id(body.callId), people: { $elemMatch: { userId: actor.id, device } } },
-    { $set: { 'people.$[mine].seenAt': new Date() } },
-    { arrayFilters: [{ 'mine.device': device }], returnDocument: 'after' },
-  ).lean<any>();
+  const callId = id(body.callId);
+  const [call, signals] = await Promise.all([
+    Call.findOneAndUpdate(
+      { ...forMe(actor), _id: callId, people: { $elemMatch: { userId: actor.id, device } } },
+      { $set: { 'people.$[mine].seenAt': new Date() } },
+      { arrayFilters: [{ 'mine.device': device }], returnDocument: 'after' },
+    ).lean<any>(),
+    missedSignals(actor.id, callId),
+  ]);
   if (!call) return { ended: true };
   const gone = call.people.filter((person: any) => !alive(person)).map((person: any) => person.userId);
   if (gone.length) await Call.updateOne({ _id: call._id }, { $pull: { people: { userId: { $in: gone } } } });
-  return { people: call.people.filter(alive).map((person: any) => String(person.userId)) };
+  return { people: call.people.filter(alive).map((person: any) => String(person.userId)), signals };
 }
 
 /** A call that is ringing for this person, and the group call that is going on. For a page that has just opened. */

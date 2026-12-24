@@ -94,7 +94,8 @@ export function tabsFor(me: Me): NavItem[] {
   const wanted =
     me.role === 'Super Admin'
       ? ['/', '/admin/analytics', '/admin/payments', '/admin/support']
-      : ['/', can(me, 'canManageMeals') ? '/meal' : '/bazaar', all.some((item) => item.href === '/ledger') ? '/ledger' : '/notice', '/chat'];
-  const short: Record<string, string> = { '/bazaar': t`Bazaar`, '/notice': t`Notices` };
-  return wanted.flatMap((href) => all.filter((item) => item.href === href)).map((item) => ({ ...item, label: short[item.href] ?? item.label }));
+      : ['/', can(me, 'canManageMeals') ? '/meal' : '/bazaar', ['/expense', '/report/single', '/ledger', '/notice'].find((href) => all.some((item) => item.href === href))!, '/chat'];
+  // Whoever may not add expenses sees them in the daily accounts of the month.
+  const short: Record<string, Partial<NavItem>> = { '/bazaar': { label: t`Bazaar` }, '/notice': { label: t`Notices` }, '/report/single': { label: t`Expenses`, icon: WalletCards } };
+  return wanted.flatMap((href) => all.filter((item) => item.href === href)).map((item) => ({ ...item, ...short[item.href] }));
 }

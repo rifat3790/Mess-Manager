@@ -93,6 +93,24 @@ export interface MonthReport {
   former: MemberStat | null;
 }
 
+export type DaybookKind = ExpenseType | 'Deposit' | 'Meals';
+export interface DaybookLine {
+  /** YYYY-MM-DD in Dhaka. */
+  day: string;
+  kind: DaybookKind;
+  /** What the money was spent on. Empty for meals and deposits. */
+  text: string;
+  /** Whom it belongs to. Empty when it is for the whole mess. */
+  people: string[];
+  /** Taka, or the number of meals. */
+  amount: number;
+}
+/** The running month day by day, oldest first. */
+export interface Daybook {
+  monthName: string;
+  lines: DaybookLine[];
+}
+
 export interface Month {
   _id: string;
   name: string;
@@ -235,6 +253,10 @@ export interface CallInfo {
 }
 /** Connection details that two phones exchange. */
 export interface CallSignal {
+  /** Tells a repeated signal from a new one. */
+  id?: string;
+  /** The connection it belongs to. */
+  link?: string;
   sdp?: { type: 'offer' | 'answer'; sdp?: string };
   candidates?: { candidate?: string; sdpMid?: string | null; sdpMLineIndex?: number | null }[];
   /** The other side should connect again. */

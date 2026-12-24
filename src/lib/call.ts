@@ -36,6 +36,10 @@ export const useGroupCall = group.use;
 
 const RING_MS = 40_000;
 const BEAT_MS = 15_000;
+/** Until everyone is connected the server is asked this often, in case live news got lost. */
+const CHECK_MS = 2500;
+/** Not connected after this long: try once more with new routes. */
+const AGAIN_MS = 9000;
 const LOST_MS = 2500;
 const GIVE_UP_MS = 25_000;
 const NOTE_MS = 2500;
@@ -47,7 +51,11 @@ let iceServers: RTCIceServer[] = [];
 let stopRinging = () => {};
 let ringTimer: ReturnType<typeof setTimeout> | undefined;
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
-let beating: ReturnType<typeof setInterval> | undefined;
+let beating: ReturnType<typeof setTimeout> | undefined;
+/** This person's own id in the call. */
+let self = '';
+/** Signals already handled. Each can arrive twice: live, and with a beat. */
+const heard = new Set<string>();
 let listening: ReturnType<typeof setInterval> | undefined;
 const peers = new Map<string, Peer>();
 
@@ -56,27 +64,30 @@ export const inCall = () => ['outgoing', 'connecting', 'active'].includes(store.
 const callId = () => store.get().call?._id;
 const step = <T = object>(type: string, body: object = {}) => post<T>('/api/call', { type, callId: callId(), device, ...body });
 const add = (list: string[], id: string) => (list.includes(id) ? list : [...list, id]);
+const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 const drop = (list: string[], id: string) => list.filter((item) => item !== id);
 
 /** The connection to one other person. */
 class Peer {
   private readonly pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
   private readonly audio = new Audio();
-  private readonly early: RTCIceCandidateInit[] = [];
+  private early: RTCIceCandidateInit[] = [];
   private outgoing: RTCIceCandidateInit[] = [];
   private outgoingTimer?: ReturnType<typeof setTimeout>;
   private receiving: Promise<unknown> = Promise.resolve();
   private sending: Promise<unknown> = Promise.resolve();
   private lostTimer?: ReturnType<typeof setTimeout>;
   private giveUpTimer?: ReturnType<typeof setTimeout>;
+  private againTimer?: ReturnType<typeof setTimeout>;
   private closed = false;
 
-  constructor(readonly id: string, private offering: boolean) {
+  /** `link` names this connection, so that signals of an older one are not mixed in. Whoever offers chooses it. */
+  constructor(readonly id: string, private offering: boolean, public link = offering ? newId() : '') {
     this.audio.autoplay = true;
     microphone?.getTracks().forEach((track) => this.pc.addTrack(track, microphone!));
     this.pc.ontrack = ({ streams, track }) => {
       this.audio.srcObject = streams[0] ?? new MediaStream([track]);
-      void this.audio.play().catch(() => {});
+      this.play();
     };
     this.pc.onicecandidate = ({ candidate }) => {
       if (!candidate) return;
@@ -90,7 +101,15 @@ class Peer {
     };
     this.pc.onconnectionstatechange = () => this.changed();
     this.wait();
+    this.againTimer = setTimeout(() => this.offering && this.reconnect(), AGAIN_MS);
     if (offering) void this.offer();
+  }
+
+  /** Some phones allow sound only after a touch. */
+  private play() {
+    this.audio.play().catch(() => {
+      if (!this.closed) window.addEventListener('pointerdown', () => !this.closed && this.play(), { once: true });
+    });
   }
 
   /** The sound level of this person, from 0 to 1. */
@@ -101,7 +120,8 @@ class Peer {
     return this.pc.connectionState === 'connected';
   }
 
-  private send(data: CallSignal) {
+  private send(signal: CallSignal) {
+    const data = { ...signal, id: newId(), link: this.link };
     this.sending = this.sending.then(async () => {
       for (const pause of [0, 500, 1500]) {
         if (this.closed) return;
@@ -141,12 +161,13 @@ class Peer {
         await this.pc.setLocalDescription(await this.pc.createAnswer());
         this.send({ sdp: { type: 'answer', sdp: this.pc.localDescription?.sdp } });
       }
-      for (const candidate of this.early.splice(0)) await this.pc.addIceCandidate(candidate);
     }
-    for (const candidate of candidates ?? []) {
-      // These can overtake the description they belong to.
-      if (this.pc.remoteDescription) await this.pc.addIceCandidate(candidate);
-      else this.early.push(candidate);
+    // Candidates can overtake the description they belong to. Those that do not fit yet wait for the next one.
+    const waiting = [...this.early, ...(candidates ?? [])];
+    this.early = [];
+    for (const candidate of waiting) {
+      if (!this.pc.remoteDescription) this.early.push(candidate);
+      else await this.pc.addIceCandidate(candidate).catch(() => this.early.push(candidate));
     }
   }
 
@@ -185,14 +206,15 @@ class Peer {
     clearTimeout(this.lostTimer);
     clearTimeout(this.giveUpTimer);
     clearTimeout(this.outgoingTimer);
+    clearTimeout(this.againTimer);
     this.pc.close();
     this.audio.srcObject = null;
   }
 }
 
-function connect(id: string, offering: boolean) {
+function connect(id: string, offering: boolean, link?: string) {
   peers.get(id)?.close();
-  const peer = new Peer(id, offering);
+  const peer = new Peer(id, offering, link);
   peers.set(id, peer);
   patch({ people: add(store.get().people, id) });
   return peer;
@@ -203,6 +225,29 @@ function disconnect(id: string) {
   peers.delete(id);
   const { people, linked } = store.get();
   patch({ people: drop(people, id), linked: drop(linked, id) });
+}
+
+/** Someone joined. They send the first signal, so this side only gets ready. */
+function expect(id: string) {
+  silence();
+  if (!peers.has(id)) connect(id, false);
+  if (store.get().phase !== 'active') patch({ phase: 'connecting' });
+}
+
+function hear(from: string, data: CallSignal) {
+  if (data.id) {
+    if (heard.has(data.id)) return;
+    heard.add(data.id);
+  }
+  silence();
+  let peer = peers.get(from);
+  if (peer && !peer.link) peer.link = data.link ?? '';
+  // Another link with an offer is a new connection. Without one it is a late signal of an old connection.
+  if (peer && data.link && peer.link !== data.link) {
+    if (data.sdp?.type !== 'offer') return;
+    peer = undefined;
+  }
+  (peer ?? connect(from, false, data.link)).receive(data);
 }
 
 async function openMicrophone() {
@@ -248,8 +293,9 @@ function clearNotification(id?: string) {
 
 function close(note: string) {
   silence();
-  clearInterval(beating);
+  clearTimeout(beating);
   clearInterval(listening);
+  heard.clear();
   peers.forEach((peer) => peer.close());
   peers.clear();
   microphone?.getTracks().forEach((track) => track.stop());
@@ -265,13 +311,13 @@ interface Entry { call: CallInfo; peers: string[]; iceServers: RTCIceServer[] }
 
 function entered({ call, peers: others, iceServers: servers }: Entry) {
   iceServers = servers;
+  self = call.people.find((id) => !others.includes(id)) ?? '';
   patch({ call, phase: others.length ? 'connecting' : 'outgoing' });
   if (call.isGroup) group.set(call);
   others.forEach((id) => connect(id, true));
   if (others.length) silence();
   else ringTimer = setTimeout(() => store.get().phase === 'outgoing' && void hangUp(t`No answer`), RING_MS);
-  clearInterval(beating);
-  beating = setInterval(beat, BEAT_MS);
+  nextBeat();
   clearInterval(listening);
   listening = setInterval(() => {
     const speaking = [...peers.values()].filter((peer) => peer.level > TALKING).map((peer) => peer.id);
@@ -279,12 +325,24 @@ function entered({ call, peers: others, iceServers: servers }: Entry) {
   }, 300);
 }
 
+function nextBeat() {
+  clearTimeout(beating);
+  const settled = peers.size > 0 && [...peers.values()].every((peer) => peer.connected);
+  beating = setTimeout(beat, settled ? BEAT_MS : CHECK_MS);
+}
+
+interface Beat { ended?: boolean; people?: string[]; signals?: { from: string; data: CallSignal }[] }
+
+/** Keeps this person in the call and catches up on everything the live connection may have missed. */
 async function beat() {
   const id = callId();
-  const { ended, people } = await step<{ ended?: boolean; people?: string[] }>('beat').catch(() => ({ ended: false, people: undefined }));
+  const { ended, people, signals } = await step<Beat>('beat').catch((): Beat => ({}));
   if (!inCall() || callId() !== id) return;
+  nextBeat();
   if (ended) return close(t`Call ended`);
   if (!people) return;
+  people.filter((person) => person !== self && !peers.has(person)).forEach(expect);
+  signals?.filter(({ from, data }) => data.id && people.includes(from)).forEach(({ from, data }) => hear(from, data));
   for (const peer of [...peers.values()]) if (!people.includes(peer.id) && !peer.connected) disconnect(peer.id);
 }
 
@@ -384,17 +442,16 @@ export function onCallEvent(event: CallEvent, meId: string) {
     return;
   } else if (event.type === 'joined') {
     if (event.userId === meId) return;
-    silence();
-    // They will send the first signal. An older connection to them is of no use now.
-    if (peers.has(event.userId)) disconnect(event.userId);
-    patch({ phase: phase === 'active' ? 'active' : 'connecting', people: add(store.get().people, event.userId) });
+    expect(event.userId);
   } else if (event.type === 'left') {
     disconnect(event.userId);
   } else if (event.type === 'signal') {
-    silence();
-    (peers.get(event.from) ?? connect(event.from, false)).receive(event.data);
+    hear(event.from, event.data);
   }
 }
+
+/** While a call rings or runs, the live connection must stay open. */
+export const callBusy = () => inCall() || store.get().phase === 'incoming';
 
 /** Finds a call that began before this page was open, for example after touching a notification. */
 export async function checkCalls() {

@@ -87,7 +87,7 @@ function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
     if (isAdmin) return;
     const paths = new Set(navFor(me).flatMap((group) => group.items.map((item) => item.href)));
     const keys: DataKey[] = ['members', 'notices', 'bazaar', 'chat', 'subscription', 'polls'];
-    if (paths.has('/insights')) keys.push('insights');
+    if (paths.has('/insights')) keys.push('insights', 'daybook');
     if (paths.has('/ledger')) keys.push('ledger');
     if (paths.has('/expense')) keys.push('expenses');
     if (paths.has('/month/manage')) keys.push('months');
